@@ -6,7 +6,10 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAsync, useResource } from "@/hooks/use-resource";
-import { courses, enrollments, sessions, students, trainers } from "@/lib/services";
+import { courses, enrollments, students, trainers } from "@/lib/services";
+import { apiFetch } from "@/lib/api";
+import { coursesBinding, type CourseDto } from "@/lib/adapters/courses";
+import { sessionsBinding, type SessionDto } from "@/lib/adapters/sessions";
 import { PageHeader } from "./page-header";
 import { PersonCell } from "./person-cell";
 import { DataBoundary, EmptyState } from "./state-views";
@@ -68,20 +71,31 @@ export function StudentDetail() {
 export function TrainerDetail() {
   const { id } = useParams<{ id: string }>();
   const t = useAsync(() => trainers.get(id), [id]);
-  const cs = useResource(courses); const ss = useResource(sessions);
-  const name = t.data?.name;
+  const rel = useAsync(async () => {
+    const q = encodeURIComponent(id);
+    const [cs, ss] = await Promise.all([
+      apiFetch<{ data: CourseDto[] }>(`/courses?trainerId=${q}&pageSize=100`),
+      apiFetch<{ data: SessionDto[] }>(`/training-sessions?trainerId=${q}&pageSize=100&sort=startsAt`),
+    ]);
+    return {
+      courses: cs.data.map((c) => coursesBinding.fromApi(c)),
+      sessions: ss.data.map((s) => sessionsBinding.fromApi(s)),
+    };
+  }, [id]);
   return (
     <>
-      <PageHeader title={name ?? "Formateur"} description="Profil du formateur" actions={<Back href="/formateurs" label="Retour aux formateurs" />} />
-      <DataBoundary loading={t.loading || cs.loading || ss.loading} error={t.error ?? cs.error ?? ss.error} onRetry={() => { t.reload(); cs.reload(); ss.reload(); }}>
+      <PageHeader title={t.data?.name ?? "Formateur"} description="Profil du formateur" actions={<Back href="/formateurs" label="Retour aux formateurs" />} />
+      <DataBoundary loading={t.loading || rel.loading} error={t.error ?? rel.error} onRetry={() => { t.reload(); rel.reload(); }}>
         {!t.data ? <EmptyState title="Formateur introuvable" /> : (
           <div className="grid gap-4">
             <Card><CardContent className="grid gap-4 pt-6 sm:grid-cols-3"><PersonCell name={t.data.name} subtitle={t.data.email} /><Info label="Spécialité">{t.data.specialty}</Info><Info label="Activité">{t.data.courses} formation(s) · {t.data.sessions} session(s)</Info></CardContent></Card>
             <Card><CardHeader><CardTitle>Formations</CardTitle></CardHeader><CardContent className="divide-y text-sm">
-              {cs.data.filter((c) => c.trainer === name).map((c) => <p key={c.id} className="flex justify-between py-2"><span>{c.name}</span><StatusBadge status={c.status} /></p>)}
+              {rel.data?.courses.length === 0 && <p className="text-muted-foreground">Aucune formation.</p>}
+              {rel.data?.courses.map((c) => <p key={c.id} className="flex justify-between py-2"><span>{c.name}</span><StatusBadge status={c.status} /></p>)}
             </CardContent></Card>
             <Card><CardHeader><CardTitle>Sessions</CardTitle></CardHeader><CardContent className="divide-y text-sm">
-              {ss.data.filter((s) => s.trainer === name).map((s) => <p key={s.id} className="py-2">{s.course} · {s.start} → {s.end} · {s.location}</p>)}
+              {rel.data?.sessions.length === 0 && <p className="text-muted-foreground">Aucune session.</p>}
+              {rel.data?.sessions.map((s) => <p key={s.id} className="py-2">{s.course} · {s.start} → {s.end} · {s.location}</p>)}
             </CardContent></Card>
           </div>
         )}

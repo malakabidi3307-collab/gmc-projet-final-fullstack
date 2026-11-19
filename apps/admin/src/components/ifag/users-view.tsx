@@ -12,7 +12,6 @@ import { PageHeader } from "./page-header";
 import { PersonCell } from "./person-cell";
 import { useCurrentUser } from "./role-context";
 import { DataBoundary } from "./state-views";
-import { TablePager } from "./table-pager";
 import { UserDialog } from "./user-dialog";
 import type { AccountStatus, AppUser, Role } from "@/types";
 
