@@ -63,10 +63,10 @@ export interface AttendanceRow { studentId: string; name: string; status: Attend
 export type EvaluationStatus = "validated" | "pending" | "failed";
 export interface Evaluation { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
 export type EnrollmentStatus = "confirmed" | "pending" | "cancelled";
-export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus }
+export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus; studentId?: string; courseId?: string; progress?: number }
 
 export interface AppNotification { id: string; title: string; body: string; date: string; read: boolean }
-export interface AppUser { id: string; name: string; email: string; role: Role }
+export interface AppUser { id: string; name: string; email: string; role: Role; status?: AccountStatus; phone?: string; specialty?: string; password?: string }
 export interface LearnerCourse { id: string; name: string; trainer: string; progress: number; nextSession: string | null }
 export interface AttendanceRate { id: string; course: string; enrolled: number; rate: number }
 export interface DashboardAlert { id: string; tone: "warning" | "danger" | "info"; text: string }

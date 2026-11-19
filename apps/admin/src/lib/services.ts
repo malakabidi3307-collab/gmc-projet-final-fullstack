@@ -7,17 +7,19 @@ import { USE_DEMO } from "./config";
 import { createResource } from "./resource";
 import { coursesBinding } from "./adapters/courses";
 import { sessionsBinding } from "./adapters/sessions";
+import { enrollmentsBinding } from "./adapters/enrollments";
+import { usersBinding } from "./adapters/users";
 import type { AttendanceRow, CurrentUser, DashboardData, Role } from "@/types";
 
 export const courses = createResource("courses", [], coursesBinding);
 export const students = createResource("students", demo.demoStudents);
 export const trainers = createResource("trainers", demo.demoTrainers);
 export const sessions = createResource("sessions", [], sessionsBinding);
-export const enrollments = createResource("enrollments", demo.demoEnrollments);
+export const enrollments = createResource("enrollments", [], enrollmentsBinding);
 export const evaluations = createResource("evaluations", demo.demoEvaluations);
 export const schedule = createResource("schedule", demo.demoSchedule);
 export const notifications = createResource("notifications", demo.demoNotifications);
-export const appUsers = createResource("users", demo.demoAppUsers);
+export const appUsers = createResource("users", [], usersBinding);
 export const learnerCourses = createResource("me/courses", demo.demoLearnerCourses);
 export const attendanceRates = createResource("reports/attendance", demo.demoAttendanceRates);
 
