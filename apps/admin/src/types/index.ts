@@ -62,6 +62,8 @@ export type AttendanceStatus = "present" | "absent" | "late";
 export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus; recorded?: boolean }
 export type EvaluationStatus = "validated" | "pending" | "failed";
 export interface Evaluation { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
+export interface EvaluationSummary { id: string; title: string; course: string; courseId: string; max: number; scored: number; average: number | null; validated: number }
+export interface GradeRow { studentId: string; name: string; score: number | null; status: EvaluationStatus }
 export type EnrollmentStatus = "confirmed" | "pending" | "cancelled";
 export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus; studentId?: string; courseId?: string; progress?: number }
 
