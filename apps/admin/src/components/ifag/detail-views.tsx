@@ -5,8 +5,9 @@ import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAsync, useResource } from "@/hooks/use-resource";
-import { courses, enrollments, students, trainers } from "@/lib/services";
+import { useAsync } from "@/hooks/use-resource";
+import { courses, students, trainers } from "@/lib/services";
+import { enrollmentsBinding, type EnrollmentDto } from "@/lib/adapters/enrollments";
 import { apiFetch } from "@/lib/api";
 import { coursesBinding, type CourseDto } from "@/lib/adapters/courses";
 import { sessionsBinding, type SessionDto } from "@/lib/adapters/sessions";
@@ -46,8 +47,8 @@ export function CourseDetail() {
 export function StudentDetail() {
   const { id } = useParams<{ id: string }>();
   const s = useAsync(() => students.get(id), [id]);
-  const en = useResource(enrollments);
-  const mine = en.data.filter((e) => e.student === s.data?.name);
+  const en = useAsync(async () => (await apiFetch<{ data: EnrollmentDto[] }>(`/enrollments?studentId=${encodeURIComponent(id)}&pageSize=100`)).data.map((e) => enrollmentsBinding.fromApi(e)), [id]);
+  const mine = en.data ?? [];
   return (
     <>
       <PageHeader title={s.data?.name ?? "Apprenant"} description="Profil de l’apprenant" actions={<Back href="/apprenants" label="Retour aux apprenants" />} />

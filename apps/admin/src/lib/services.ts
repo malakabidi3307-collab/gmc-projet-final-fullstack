@@ -10,10 +10,11 @@ import { sessionsBinding } from "./adapters/sessions";
 import { enrollmentsBinding } from "./adapters/enrollments";
 import { usersBinding } from "./adapters/users";
 import { trainersResource } from "./trainers-resource";
+import { studentsResource } from "./students-resource";
 import type { AttendanceRow, AttendanceStatus, CurrentUser, DashboardData, Role } from "@/types";
 
 export const courses = createResource("courses", [], coursesBinding);
-export const students = createResource("students", demo.demoStudents);
+export const students = studentsResource;
 export const trainers = trainersResource;
 export const sessions = createResource("sessions", [], sessionsBinding);
 export const enrollments = createResource("enrollments", [], enrollmentsBinding);
