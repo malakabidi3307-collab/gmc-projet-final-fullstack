@@ -59,7 +59,7 @@ export interface ScheduleEvent {
   course: string; trainer: string; location: string;
 }
 export type AttendanceStatus = "present" | "absent" | "late";
-export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus }
+export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus; recorded?: boolean }
 export type EvaluationStatus = "validated" | "pending" | "failed";
 export interface Evaluation { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
 export type EnrollmentStatus = "confirmed" | "pending" | "cancelled";

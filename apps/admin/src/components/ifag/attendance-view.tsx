@@ -22,7 +22,7 @@ interface Rows { sid: string; rows: AttendanceRow[] }
 export function AttendanceView() {
   const { user } = useCurrentUser();
   const list = useResource(sessions);
-  const mine = (user.role === "trainer" ? list.data.filter((s) => s.trainer === user.name) : list.data).filter((s) => s.status !== "ended");
+  const mine = (user.role === "trainer" ? list.data.filter((s) => s.trainer === user.name) : list.data);
 
   // Session choisie, sinon la premiere disponible (valeur derivee, pas d'effet).
   const [chosen, setChosen] = useState("");
@@ -39,7 +39,8 @@ export function AttendanceView() {
   const draft = editRows?.sid === sid ? editRows.rows : saved;
   const done = doneSid === sid;
 
-  const changes = draft.filter((d, i) => d.status !== saved[i]?.status).length;
+  // Une ligne jamais enregistree compte comme "a enregistrer", meme si elle est restee sur "Present".
+  const changes = draft.filter((d, i) => d.status !== saved[i]?.status || saved[i]?.recorded === false).length;
   const present = draft.filter((d) => d.status !== "absent").length;
   const rate = useMemo(() => (draft.length ? Math.round((present / draft.length) * 100) : 0), [draft, present]);
   const current = mine.find((s) => s.id === sid);
@@ -47,7 +48,7 @@ export function AttendanceView() {
   async function validate() {
     try {
       await saveAttendance(sid, draft);
-      setSavedRows({ sid, rows: draft });
+      setSavedRows({ sid, rows: draft.map((r) => ({ ...r, recorded: true })) });
       setEditRows(null);
       setDoneSid(sid);
       setErr(null);

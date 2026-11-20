@@ -10,7 +10,7 @@ import { sessionsBinding } from "./adapters/sessions";
 import { enrollmentsBinding } from "./adapters/enrollments";
 import { usersBinding } from "./adapters/users";
 import { trainersResource } from "./trainers-resource";
-import type { AttendanceRow, CurrentUser, DashboardData, Role } from "@/types";
+import type { AttendanceRow, AttendanceStatus, CurrentUser, DashboardData, Role } from "@/types";
 
 export const courses = createResource("courses", [], coursesBinding);
 export const students = createResource("students", demo.demoStudents);
@@ -43,16 +43,26 @@ export async function getDashboard(role: Role): Promise<DashboardData> {
   return toDashboardData(await apiFetch<DashboardDto>("/admin/dashboard"));
 }
 
-const attendanceStore = new Map<string, AttendanceRow[]>();
-// GET /api/sessions/:id/attendance
+interface AttendanceDto { studentId: string; name: string; status: "PRESENT" | "ABSENT" | "LATE" | null }
+const ATT_FROM: Record<"PRESENT" | "ABSENT" | "LATE", AttendanceStatus> = { PRESENT: "present", ABSENT: "absent", LATE: "late" };
+const ATT_TO: Record<AttendanceStatus, "PRESENT" | "ABSENT" | "LATE"> = { present: "PRESENT", absent: "ABSENT", late: "LATE" };
+
+// GET /api/training-sessions/:id/attendance : un apprenant sans presence enregistree s'affiche "present" (non enregistre).
 export async function getAttendance(sessionId: string): Promise<AttendanceRow[]> {
-  if (!USE_DEMO) return apiFetch<AttendanceRow[]>(`/api/sessions/${sessionId}/attendance`);
-  return attendanceStore.get(sessionId) ?? demo.demoAttendance;
+  const body = await apiFetch<{ data: AttendanceDto[] }>(`/training-sessions/${encodeURIComponent(sessionId)}/attendance`);
+  return body.data.map((r) => ({
+    studentId: r.studentId,
+    name: r.name,
+    status: r.status ? ATT_FROM[r.status] : "present",
+    recorded: r.status !== null,
+  }));
 }
-// PUT /api/sessions/:id/attendance
+// PUT /api/training-sessions/:id/attendance
 export async function saveAttendance(sessionId: string, rows: AttendanceRow[]): Promise<void> {
-  if (!USE_DEMO) { await apiFetch(`/api/sessions/${sessionId}/attendance`, { method: "PUT", body: JSON.stringify(rows) }); return; }
-  attendanceStore.set(sessionId, rows);
+  await apiFetch(`/training-sessions/${encodeURIComponent(sessionId)}/attendance`, {
+    method: "PUT",
+    body: JSON.stringify({ records: rows.map((r) => ({ studentId: r.studentId, status: ATT_TO[r.status] })) }),
+  });
 }
 
 // POST /api/auth/password

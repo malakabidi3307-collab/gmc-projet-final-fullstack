@@ -33,7 +33,7 @@ export function rawCookie(header: string | null, name: string): string | undefin
 export async function callBackend(
   path: string,
   init: {
-    method: "GET" | "POST" | "PATCH" | "DELETE";
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     cookie?: string;
     json?: unknown;
     rawBody?: string;
