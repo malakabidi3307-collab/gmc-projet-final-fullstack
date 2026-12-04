@@ -9,6 +9,9 @@ import healthRoutes from "./health.routes.js";
 import sessionsRoutes from "./sessions.routes.js";
 import usersRoutes from "./users.routes.js";
 
+import notificationsRoutes from "./notifications.routes.js";
+import profileRoutes from "./profile.routes.js";
+
 const router = Router();
 
 router.use(requireTrustedOrigin);
@@ -20,5 +23,7 @@ router.use("/training-sessions", sessionsRoutes);
 router.use("/enrollments", enrollmentsRoutes);
 router.use("/admin", adminRoutes);
 router.use("/evaluations", evaluationsRoutes);
+router.use("/auth/profile", profileRoutes);
+router.use("/notifications", notificationsRoutes);
 
 export default router;
