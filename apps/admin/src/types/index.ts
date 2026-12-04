@@ -10,6 +10,11 @@ export interface Course {
   durationHours: number;
   status: CourseStatus;
   updatedAt: string;
+  description?: string;
+  objectives?: string;
+  prerequisites?: string;
+  modules?: string;
+  trainerId?: string | null;
 }
 
 export interface Stat {
@@ -45,7 +50,8 @@ export interface Trainer {
 export type SessionStatus = "open" | "full" | "no-trainer" | "ended";
 export interface SessionRow {
   id: string; course: string; trainer: string | null; start: string; end: string;
-  time: string; location: string; enrolled: number; capacity: number; status: SessionStatus;
+  time: string; location: string; enrolled?: number; capacity: number; status: SessionStatus;
+  courseId?: string; trainerId?: string | null; startsAtIso?: string; endsAtIso?: string;
 }
 
 export interface ScheduleEvent {
@@ -53,17 +59,19 @@ export interface ScheduleEvent {
   course: string; trainer: string; location: string;
 }
 export type AttendanceStatus = "present" | "absent" | "late";
-export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus }
+export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus; recorded?: boolean }
 export type EvaluationStatus = "validated" | "pending" | "failed";
 export interface Evaluation { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
+export interface EvaluationSummary { id: string; title: string; course: string; courseId: string; max: number; scored: number; average: number | null; validated: number }
+export interface GradeRow { studentId: string; name: string; score: number | null; status: EvaluationStatus }
 export type EnrollmentStatus = "confirmed" | "pending" | "cancelled";
-export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus }
+export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus; studentId?: string; courseId?: string; progress?: number }
 
 export interface AppNotification { id: string; title: string; body: string; date: string; read: boolean }
-export interface AppUser { id: string; name: string; email: string; role: Role }
+export interface AppUser { id: string; name: string; email: string; role: Role; status?: AccountStatus; phone?: string; specialty?: string; password?: string }
 export interface LearnerCourse { id: string; name: string; trainer: string; progress: number; nextSession: string | null }
 export interface AttendanceRate { id: string; course: string; enrolled: number; rate: number }
 export interface DashboardAlert { id: string; tone: "warning" | "danger" | "info"; text: string }
 export interface DashboardData {
-  stats: Stat[]; sessions: UpcomingSession[]; alerts: DashboardAlert[]; months: string[]; enrollments: number[];
+  stats: Stat[]; sessions: UpcomingSession[]; alerts: DashboardAlert[]; months: string[]; enrollments: number[]; period?: string;
 }

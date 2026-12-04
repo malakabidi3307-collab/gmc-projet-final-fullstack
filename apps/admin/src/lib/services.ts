@@ -1,19 +1,28 @@
 
 import * as demo from "@/data/demo";
+import { toDashboardData, type DashboardDto } from "./dashboard-adapter";
 import { apiFetch } from "./api";
+import { loginViaBff } from "./auth-client";
 import { USE_DEMO } from "./config";
 import { createResource } from "./resource";
-import type { AttendanceRow, CurrentUser, DashboardData, Role } from "@/types";
+import { coursesBinding } from "./adapters/courses";
+import { sessionsBinding } from "./adapters/sessions";
+import { enrollmentsBinding } from "./adapters/enrollments";
+import { usersBinding } from "./adapters/users";
+import { trainersResource } from "./trainers-resource";
+import { studentsResource } from "./students-resource";
+import { evaluationsBinding } from "./adapters/evaluations";
+import type { AttendanceRow, AttendanceStatus, CurrentUser, DashboardData, Role } from "@/types";
 
-export const courses = createResource("courses", demo.demoCourses);
-export const students = createResource("students", demo.demoStudents);
-export const trainers = createResource("trainers", demo.demoTrainers);
-export const sessions = createResource("sessions", demo.demoSessionRows);
-export const enrollments = createResource("enrollments", demo.demoEnrollments);
-export const evaluations = createResource("evaluations", demo.demoEvaluations);
+export const courses = createResource("courses", [], coursesBinding);
+export const students = studentsResource;
+export const trainers = trainersResource;
+export const sessions = createResource("sessions", [], sessionsBinding);
+export const enrollments = createResource("enrollments", [], enrollmentsBinding);
+export const evaluations = createResource("evaluations", [], evaluationsBinding);
 export const schedule = createResource("schedule", demo.demoSchedule);
 export const notifications = createResource("notifications", demo.demoNotifications);
-export const appUsers = createResource("users", demo.demoAppUsers);
+export const appUsers = createResource("users", [], usersBinding);
 export const learnerCourses = createResource("me/courses", demo.demoLearnerCourses);
 export const attendanceRates = createResource("reports/attendance", demo.demoAttendanceRates);
 
@@ -28,28 +37,34 @@ export async function updateProfile(patch: { name: string; email: string; phone:
 }
 // POST /api/auth/login
 export async function login(creds: { email: string; password: string }): Promise<void> {
-  if (!USE_DEMO) await apiFetch("/api/auth/login", { method: "POST", body: JSON.stringify(creds) });
+  await loginViaBff(creds);
 }
-// GET /api/dashboard?role=
+// GET /api/admin/dashboard (via le proxy Next.js) : aucune donnee de demonstration.
 export async function getDashboard(role: Role): Promise<DashboardData> {
-  if (!USE_DEMO) return apiFetch<DashboardData>(`/api/dashboard?role=${role}`);
-  const sessionsForRole = role === "trainer" ? demo.demoSessions.filter((s) => s.trainer === "S. Benali") : demo.demoSessions;
-  const stats = role === "admin" ? demo.demoStats : role === "trainer"
-    ? [{ label: "Sessions cette semaine", value: "4" }, { label: "Apprenants suivis", value: "62" }, { label: "Présences à saisir", value: "2" }]
-    : [{ label: "Formations en cours", value: "2" }, { label: "Taux de présence", value: "94 %" }, { label: "Moyenne générale", value: "14,2 / 20" }];
-  return { stats, sessions: sessionsForRole, alerts: [...demo.demoAlerts], months: demo.demoEnrollmentMonths, enrollments: demo.demoEnrollments_series };
+  if (role !== "admin") throw new Error("Tableau de bord réservé à l'administration.");
+  return toDashboardData(await apiFetch<DashboardDto>("/admin/dashboard"));
 }
 
-const attendanceStore = new Map<string, AttendanceRow[]>();
-// GET /api/sessions/:id/attendance
+interface AttendanceDto { studentId: string; name: string; status: "PRESENT" | "ABSENT" | "LATE" | null }
+const ATT_FROM: Record<"PRESENT" | "ABSENT" | "LATE", AttendanceStatus> = { PRESENT: "present", ABSENT: "absent", LATE: "late" };
+const ATT_TO: Record<AttendanceStatus, "PRESENT" | "ABSENT" | "LATE"> = { present: "PRESENT", absent: "ABSENT", late: "LATE" };
+
+// GET /api/training-sessions/:id/attendance : un apprenant sans presence enregistree s'affiche "present" (non enregistre).
 export async function getAttendance(sessionId: string): Promise<AttendanceRow[]> {
-  if (!USE_DEMO) return apiFetch<AttendanceRow[]>(`/api/sessions/${sessionId}/attendance`);
-  return attendanceStore.get(sessionId) ?? demo.demoAttendance;
+  const body = await apiFetch<{ data: AttendanceDto[] }>(`/training-sessions/${encodeURIComponent(sessionId)}/attendance`);
+  return body.data.map((r) => ({
+    studentId: r.studentId,
+    name: r.name,
+    status: r.status ? ATT_FROM[r.status] : "present",
+    recorded: r.status !== null,
+  }));
 }
-// PUT /api/sessions/:id/attendance
+// PUT /api/training-sessions/:id/attendance
 export async function saveAttendance(sessionId: string, rows: AttendanceRow[]): Promise<void> {
-  if (!USE_DEMO) { await apiFetch(`/api/sessions/${sessionId}/attendance`, { method: "PUT", body: JSON.stringify(rows) }); return; }
-  attendanceStore.set(sessionId, rows);
+  await apiFetch(`/training-sessions/${encodeURIComponent(sessionId)}/attendance`, {
+    method: "PUT",
+    body: JSON.stringify({ records: rows.map((r) => ({ studentId: r.studentId, status: ATT_TO[r.status] })) }),
+  });
 }
 
 // POST /api/auth/password

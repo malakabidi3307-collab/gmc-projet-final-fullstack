@@ -10,7 +10,8 @@ import { DataBoundary } from "./state-views";
 import { useResource } from "@/hooks/use-resource";
 
 import { ConfirmDialog } from "./confirm-dialog";
-import { DemoNotice, PageHeader } from "./page-header";
+import { EnrollmentDialog } from "./enrollment-dialog";
+import { PageHeader } from "./page-header";
 import { PersonCell } from "./person-cell";
 import { PAGE_SIZE, TablePager } from "./table-pager";
 import { ToneBadge, type Tone } from "./tone-badge";
@@ -21,17 +22,31 @@ const STATUS: Record<EnrollmentStatus, { label: string; tone: Tone }> = {
 };
 const FILTER: Record<string, string> = { all: "Tous les statuts", pending: "En attente", confirmed: "Confirmée", cancelled: "Annulée" };
 
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Erreur inattendue");
+
 export function EnrollmentsView() {
-  const { data: items, loading, error, reload, update } = useResource(enrollments);
+  const { data: items, loading, error, reload, create, update } = useResource(enrollments);
   const [q, setQ] = useState(""); const [status, setStatus] = useState("all"); const [page, setPage] = useState(0);
   const [target, setTarget] = useState<Enrollment | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const filtered = useMemo(() => items.filter((i) => (status === "all" || i.status === status) && `${i.student} ${i.course}`.toLowerCase().includes(q.toLowerCase())), [items, q, status]);
   const rows = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const setStatusOf = (id: string, s: EnrollmentStatus) => update(id, { status: s });
+
+  // L'annulation passe par PATCH { status: "CANCELLED" } : la ligne est conservee, jamais supprimee.
+  const setStatusOf = (id: string, s: EnrollmentStatus) =>
+    void update(id, { status: s }).then(() => setActionError(null), (e) => setActionError(messageOf(e)));
+
+  async function createOne(value: Omit<Enrollment, "id">) {
+    await create(value);
+    setActionError(null);
+    reload();
+  }
 
   return (
     <>
-      <PageHeader title="Inscriptions" description="Validez ou annulez les demandes d’inscription." actions={<DemoNotice />} />
+      <PageHeader title="Inscriptions" description="Validez ou annulez les demandes d’inscription." actions={<Button onClick={() => setCreating(true)}>Nouvelle inscription</Button>} />
+      {actionError && <p role="alert" className="mb-4 rounded-lg bg-danger-soft p-3 text-sm text-destructive">{actionError}</p>}
       <DataBoundary loading={loading} error={error} onRetry={reload}>
       <div className="mb-4 flex flex-wrap gap-3">
         <Input aria-label="Rechercher une inscription" placeholder="Rechercher un apprenant ou une formation" className="h-10 max-w-sm" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
@@ -60,6 +75,7 @@ export function EnrollmentsView() {
       </div>
       <div className="mt-4"><TablePager total={filtered.length} page={page} onPage={setPage} label="inscription(s)" /></div>
       </DataBoundary>
+      {creating && <EnrollmentDialog onClose={() => setCreating(false)} onSubmit={createOne} />}
       <ConfirmDialog open={!!target} onOpenChange={(o) => !o && setTarget(null)} confirmLabel="Annuler l’inscription"
         title="Annuler cette inscription ?" description={`${target?.student ?? ""} ne sera plus inscrit(e) à « ${target?.course ?? ""} ».`}
         onConfirm={() => target && setStatusOf(target.id, "cancelled")} />
