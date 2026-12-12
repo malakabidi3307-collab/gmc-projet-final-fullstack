@@ -11,6 +11,7 @@ import usersRoutes from "./users.routes.js";
 
 import notificationsRoutes from "./notifications.routes.js";
 import profileRoutes from "./profile.routes.js";
+import meRoutes from "./me.routes.js";
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use("/admin", adminRoutes);
 router.use("/evaluations", evaluationsRoutes);
 router.use("/auth/profile", profileRoutes);
 router.use("/notifications", notificationsRoutes);
+router.use("/me", meRoutes);
 
 export default router;

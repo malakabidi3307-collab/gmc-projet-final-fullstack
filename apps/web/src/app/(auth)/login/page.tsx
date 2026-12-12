@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Brand } from "@/components/ifag/brand";
 import { LoginForm } from "@/components/ifag/login-form";
-import { login } from "@/lib/services";
+import { loginViaBff } from "@/lib/auth-client";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -21,7 +21,7 @@ export default function LoginPage() {
         <div className="w-full max-w-sm">
           <h1 className="mb-2 text-2xl font-semibold">Bienvenue sur IFAG Formation</h1>
           <p className="mb-6 text-muted-foreground">Connectez-vous avec votre compte institutionnel.</p>
-          <LoginForm onSubmit={async (v) => { await login(v); router.push("/dashboard"); }} />
+          <LoginForm onSubmit={async (v) => { await loginViaBff({ email: v.email, password: v.password }); router.push("/dashboard"); }} />
         </div>
       </section>
     </main>

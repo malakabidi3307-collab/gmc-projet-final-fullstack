@@ -3,77 +3,93 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { schedule } from "@/lib/services";
+import { useAsync } from "@/hooks/use-resource";
+import { addDays, formatHour, placeInDay, startOfWeek, toSegments, visibleDayCount, visibleHours, weekRange } from "@/lib/schedule";
+import { getSchedule } from "@/lib/services";
+import { PageHeader } from "./page-header";
 import { useCurrentUser } from "./role-context";
 import { DataBoundary } from "./state-views";
-import { useResource } from "@/hooks/use-resource";
 
-import { DemoNotice, PageHeader } from "./page-header";
+const DAYS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam.", "Dim."];
+const ROW = 56; // hauteur d'une heure (px)
+const rangeFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
+const yearFormat = new Intl.DateTimeFormat("fr-FR", { year: "numeric" });
 
-// Lundi de la semaine affichée en premier. TODO(API) : calculer la semaine courante et passer from/to à l'API.
-const SCHEDULE_BASE = "2026-10-12";
-const DAYS = ["Lun.", "Mar.", "Mer.", "Jeu.", "Ven."];
-const FIRST = 8, LAST = 18, ROW = 56; // heures affichées et hauteur de ligne (px)
-const fmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" });
-const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d; };
-
+// Formateur : « Mon emploi du temps » (ses sessions). Apprenant : « Mon planning » (sessions de ses formations).
+// Le périmètre est appliqué par le backend ; le filtre « mes sessions » du formateur n'est qu'un affinage d'affichage.
 export function WeekSchedule() {
-  const [week, setWeek] = useState(0);
-  const [trainer, setTrainer] = useState("all");
   const { user } = useCurrentUser();
-  const { data, loading, error, reload } = useResource(schedule);
-  const trainers = useMemo(() => [...new Set(data.map((e) => e.trainer))], [data]);
-  // Formateurs et apprenants ne voient que leurs sessions (filtrage à faire côté API) ; le filtre n'est proposé qu'à l'admin.
-  const events = data.filter((e) => e.week === week && (trainer === "all" || e.trainer === trainer));
-  const start = addDays(SCHEDULE_BASE, week * 7), end = addDays(SCHEDULE_BASE, week * 7 + 4);
-  const hours = Array.from({ length: LAST - FIRST }, (_, i) => FIRST + i);
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const { data, loading, error, reload } = useAsync(() => {
+    const { from, to } = weekRange(weekStart);
+    return getSchedule(from, to);
+  }, [weekStart.getTime()]);
+
+  const sessions = useMemo(() => (data ?? []).filter((s) => user.role !== "trainer" || s.trainerId === user.id), [data, user.role, user.id]);
+  const segments = useMemo(() => toSegments(sessions, weekStart), [sessions, weekStart]);
+  const dayCount = visibleDayCount(segments);
+  const { first, last } = visibleHours(segments);
+  const hours = Array.from({ length: last - first }, (_, i) => first + i);
+  const lastDay = addDays(weekStart, dayCount - 1);
 
   return (
     <>
       <PageHeader
-        title="Emploi du temps"
-        description={`Semaine du ${fmt.format(start)} au ${fmt.format(end)} 2026`}
+        title={user.role === "trainer" ? "Mon emploi du temps" : "Mon planning"}
+        description={`Semaine du ${rangeFormat.format(weekStart)} au ${rangeFormat.format(lastDay)} ${yearFormat.format(lastDay)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {user.role === "admin" && (
-              <Select value={trainer} onValueChange={(v) => setTrainer(v ?? "all")}>
-                <SelectTrigger aria-label="Filtrer par formateur" className="h-10 w-48"><SelectValue>{trainer === "all" ? "Tous les formateurs" : trainer}</SelectValue></SelectTrigger>
-                <SelectContent><SelectItem value="all">Tous les formateurs</SelectItem>{trainers.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
-              </Select>
-            )}
-            <Button variant="outline" size="icon" aria-label="Semaine précédente" disabled={week === 0} onClick={() => setWeek((w) => w - 1)}><ChevronLeft /></Button>
-            <Button variant="outline" size="icon" aria-label="Semaine suivante" disabled={week === 1} onClick={() => setWeek((w) => w + 1)}><ChevronRight /></Button>
+            <Button variant="outline" size="icon" aria-label="Semaine précédente" onClick={() => setWeekStart((w) => addDays(w, -7))}><ChevronLeft /></Button>
+            <Button variant="outline" onClick={() => setWeekStart(startOfWeek(new Date()))}>Aujourd’hui</Button>
+            <Button variant="outline" size="icon" aria-label="Semaine suivante" onClick={() => setWeekStart((w) => addDays(w, 7))}><ChevronRight /></Button>
           </div>
         }
       />
       <DataBoundary loading={loading} error={error} onRetry={reload}>
-      <div className="overflow-x-auto rounded-xl border bg-card">
-        <div className="min-w-[760px]">
-          <div className="grid grid-cols-[4rem_repeat(5,1fr)] border-b text-sm font-semibold">
-            <span />{DAYS.map((d, i) => <span key={d} className="border-l p-3">{d} {addDays(SCHEDULE_BASE, week * 7 + i).getUTCDate()}</span>)}
-          </div>
-          <div className="relative grid grid-cols-[4rem_repeat(5,1fr)]" style={{ gridTemplateRows: `repeat(${hours.length}, ${ROW}px)` }}>
-            {hours.map((h, i) => (
-              <div key={h} className="contents">
-                <span className="border-b p-2 text-xs text-muted-foreground" style={{ gridRow: i + 1, gridColumn: 1 }}>{String(h).padStart(2, "0")}:00</span>
-                {DAYS.map((d, c) => <span key={d} className="border-b border-l" style={{ gridRow: i + 1, gridColumn: c + 2 }} />)}
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <div className="min-w-[760px]">
+            <div className="grid border-b text-sm font-semibold" style={{ gridTemplateColumns: `4rem repeat(${dayCount}, 1fr)` }}>
+              <span />
+              {Array.from({ length: dayCount }, (_, d) => <span key={d} className="border-l p-3">{DAYS[d]} {addDays(weekStart, d).getDate()}</span>)}
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: `4rem repeat(${dayCount}, 1fr)` }}>
+              <div>
+                {hours.map((h) => <span key={h} className="block border-b p-2 text-xs text-muted-foreground" style={{ height: ROW }}>{formatHour(h * 60)}</span>)}
               </div>
-            ))}
-            {events.map((e) => (
-              <article key={e.id} className="z-10 m-1 overflow-hidden rounded-lg bg-secondary p-2 text-xs text-secondary-foreground"
-                style={{ gridColumn: e.day + 2, gridRow: `${e.startHour - FIRST + 1} / ${e.endHour - FIRST + 1}` }}>
-                <p className="font-semibold">{e.course}</p>
-                <p>{String(e.startHour).padStart(2, "0")}:00–{String(e.endHour).padStart(2, "0")}:00 · {e.location}</p>
-                <p>{e.trainer}</p>
-              </article>
-            ))}
+              {Array.from({ length: dayCount }, (_, d) => {
+                const daySegments = segments.filter((s) => s.day === d);
+                const placement = placeInDay(daySegments);
+                return (
+                  <div key={d} className="relative border-l" data-testid={`day-${d}`}>
+                    {hours.map((h) => <div key={h} className="border-b" style={{ height: ROW }} />)}
+                    {daySegments.map((s) => {
+                      const spot = placement.get(s.key) ?? { lane: 0, lanes: 1 };
+                      return (
+                        <article
+                          key={s.key}
+                          aria-label={`${s.course}, ${formatHour(s.startMin)} à ${formatHour(s.endMin)}`}
+                          className="absolute z-10 overflow-hidden rounded-lg bg-secondary p-2 text-xs text-secondary-foreground"
+                          style={{
+                            top: ((s.startMin - first * 60) / 60) * ROW + 1,
+                            height: Math.max(((s.endMin - s.startMin) / 60) * ROW - 2, 20),
+                            left: `calc(${(spot.lane / spot.lanes) * 100}% + 2px)`,
+                            width: `calc(${100 / spot.lanes}% - 4px)`,
+                          }}
+                        >
+                          <p className="font-semibold">{s.course}</p>
+                          <p>{s.continuesBefore ? "…" : formatHour(s.startMin)}–{s.continuesAfter ? "…" : formatHour(s.endMin)} · {s.location}</p>
+                          <p>{s.trainer ?? "Sans formateur"}</p>
+                        </article>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
+        {segments.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Aucune session programmée cette semaine.</p>}
       </DataBoundary>
-      {!loading && events.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Aucune session programmée cette semaine pour ce filtre.</p>}
-      <div className="mt-4"><DemoNotice /></div>
     </>
   );
 }
