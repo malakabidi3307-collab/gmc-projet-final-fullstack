@@ -59,14 +59,10 @@ function orderByFor(query: ListCoursesQuery) {
   }
 }
 
-export async function assertAssignableTrainer(trainerId: string): Promise<void> {
-  const trainer = await prisma.user.findUnique({ where: { id: trainerId }, select: { role: true, status: true } });
+export async function assertAssignableTrainer(trainerId: string, client: Pick<typeof prisma, "user"> = prisma): Promise<void> {
+  const trainer = await client.user.findUnique({ where: { id: trainerId }, select: { role: true, status: true } });
   if (!trainer || trainer.role !== "TRAINER" || trainer.status !== "ACTIVE") {
-    throw new AppError(
-      400,
-      "INVALID_TRAINER",
-      "Le formateur indique est introuvable, inactif ou n'a pas le role formateur.",
-    );
+    throw new AppError(400, "INVALID_TRAINER", "Le formateur indique est introuvable, inactif ou n'a pas le role formateur.");
   }
 }
 

@@ -26,12 +26,12 @@ export const getOne: RequestHandler = async (req, res) => {
 
 export const create: RequestHandler = async (req, res) => {
   const input = createEnrollmentSchema.parse(req.body);
-  res.status(201).json({ enrollment: await enrollmentsService.createEnrollment(input) });
+  res.status(201).json({ enrollment: await enrollmentsService.createEnrollment(input, actorOf(req)) });
 };
 
 export const update: RequestHandler = async (req, res) => {
   const input = updateEnrollmentSchema.parse(req.body);
-  res.status(200).json({ enrollment: await enrollmentsService.updateEnrollment(String(req.params.id), input) });
+  res.status(200).json({ enrollment: await enrollmentsService.updateEnrollment(String(req.params.id), input, actorOf(req)) });
 };
 
 export const cancel: RequestHandler = async (req, res) => {

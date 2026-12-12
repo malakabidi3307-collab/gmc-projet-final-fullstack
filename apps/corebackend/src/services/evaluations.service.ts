@@ -8,6 +8,8 @@ import type {
   UpdateEvaluationInput,
 } from "../validators/evaluations.validators.js";
 import { visibleTo } from "./courses.service.js";
+import { TX_OPTIONS, confirmedLearnerIds, lockCourse, notifyUsers, type Tx } from "./notification-dispatch.service.js";
+import * as messages from "./notification-messages.js";
 
 const evaluationSelect = {
   id: true,
@@ -23,36 +25,21 @@ function scopeOf(actor: AuthUser) {
   return { course: { is: visibleTo(actor) } };
 }
 
-async function findInScope(actor: AuthUser, id: string) {
-  const row = await prisma.evaluation.findFirst({
-    where: { AND: [{ id }, scopeOf(actor)] },
-    select: { ...evaluationSelect, courseId: true },
-  });
+async function findInScope(actor: AuthUser, id: string, client: Pick<Tx, "evaluation"> = prisma) {
+  const row = await client.evaluation.findFirst({ where: { AND: [{ id }, scopeOf(actor)] }, select: { ...evaluationSelect, courseId: true } });
   if (!row) throw notFound();
   return row;
 }
 
 /** Apprenants a inscription active de la formation, avec leur note enregistree (ou des valeurs par defaut). */
-async function roster(evaluationId: string, courseId: string) {
-  const [enrollments, grades] = await Promise.all([
-    prisma.enrollment.findMany({
-      where: { courseId, status: { not: "CANCELLED" } },
-      select: { student: { select: { id: true, name: true } } },
-    }),
-    prisma.grade.findMany({ where: { evaluationId }, select: { studentId: true, score: true, status: true } }),
-  ]);
+async function roster(evaluationId: string, courseId: string, client: Pick<Tx, "enrollment" | "grade"> = prisma) {
+  const enrollments = await client.enrollment.findMany({ where: { courseId, status: { not: "CANCELLED" } }, select: { student: { select: { id: true, name: true } } } });
+  const grades = await client.grade.findMany({ where: { evaluationId }, select: { studentId: true, score: true, status: true } });
   const byStudent = new Map(grades.map((g) => [g.studentId, g]));
-  return enrollments
-    .map((e) => {
-      const grade = byStudent.get(e.student.id);
-      return {
-        studentId: e.student.id,
-        name: e.student.name,
-        score: grade?.score ?? null,
-        status: grade?.status ?? ("PENDING" as const),
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, "fr") || a.studentId.localeCompare(b.studentId));
+  return enrollments.map((e) => {
+    const grade = byStudent.get(e.student.id);
+    return { studentId: e.student.id, name: e.student.name, score: grade?.score ?? null, status: grade?.status ?? ("PENDING" as const) };
+  }).sort((a, b) => a.name.localeCompare(b.name, "fr") || a.studentId.localeCompare(b.studentId));
 }
 
 export async function listEvaluations(actor: AuthUser, query: ListEvaluationsQuery) {
@@ -109,12 +96,16 @@ export async function getEvaluation(actor: AuthUser, id: string) {
 }
 
 export async function createEvaluation(input: CreateEvaluationInput) {
-  const course = await prisma.course.findUnique({ where: { id: input.courseId }, select: { id: true } });
-  if (!course) throw new AppError(404, "COURSE_NOT_FOUND", "Formation introuvable.");
-  return prisma.evaluation.create({
-    data: { courseId: input.courseId, title: input.title, maxScore: input.maxScore },
-    select: evaluationSelect,
-  });
+  return prisma.$transaction(async (tx) => {
+    await lockCourse(tx, input.courseId);
+    const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { id: true, name: true, status: true } });
+    if (!course) throw new AppError(404, "COURSE_NOT_FOUND", "Formation introuvable.");
+    const row = await tx.evaluation.create({ data: { courseId: input.courseId, title: input.title, maxScore: input.maxScore }, select: evaluationSelect });
+    if (course.status !== "DRAFT") {
+      await notifyUsers(tx, await confirmedLearnerIds(tx, course.id), messages.evaluationCreated({ evaluationTitle: row.title, courseName: course.name }));
+    }
+    return row;
+  }, TX_OPTIONS);
 }
 
 export async function updateEvaluation(id: string, input: UpdateEvaluationInput) {
@@ -150,22 +141,40 @@ export async function deleteEvaluation(id: string): Promise<void> {
 }
 
 export async function saveGrades(actor: AuthUser, id: string, input: SaveGradesInput) {
-  const evaluation = await findInScope(actor, id);
-  const enrolled = new Set((await roster(evaluation.id, evaluation.courseId)).map((r) => r.studentId));
-  if (input.records.some((r) => !enrolled.has(r.studentId))) {
-    throw new AppError(400, "INVALID_STUDENT", "Un apprenant indique n'est pas inscrit a cette formation.");
-  }
-  if (input.records.some((r) => r.score !== null && r.score > evaluation.maxScore)) {
-    throw new AppError(400, "INVALID_SCORE", `Chaque note doit etre comprise entre 0 et ${evaluation.maxScore}.`);
-  }
-  await prisma.$transaction(
-    input.records.map((r) =>
-      prisma.grade.upsert({
+  return prisma.$transaction(async (tx) => {
+    // La formation de l'evaluation est verrouillee avant toute lecture d'etat et toute ecriture.
+    await lockCourse(tx, (await findInScope(actor, id, tx)).courseId);
+    const evaluation = await findInScope(actor, id, tx);
+    const enrolled = new Set((await roster(evaluation.id, evaluation.courseId, tx)).map((r) => r.studentId));
+    if (input.records.some((r) => !enrolled.has(r.studentId))) { throw new AppError(400, "INVALID_STUDENT", "Un apprenant indique n'est pas inscrit a cette formation."); }
+    if (input.records.some((r) => r.score !== null && r.score > evaluation.maxScore)) { throw new AppError(400, "INVALID_SCORE", `Chaque note doit etre comprise entre 0 et ${evaluation.maxScore}.`); }
+    const previous = new Map(
+      (await tx.grade.findMany({ where: { evaluationId: evaluation.id, studentId: { in: input.records.map((r) => r.studentId) } }, select: { studentId: true, score: true, status: true } })).map((g) => [g.studentId, g]),
+    );
+    const available: string[] = [];
+    const updated: string[] = [];
+    for (const r of input.records) {
+      await tx.grade.upsert({
         where: { evaluationId_studentId: { evaluationId: evaluation.id, studentId: r.studentId } },
         create: { evaluationId: evaluation.id, studentId: r.studentId, score: r.score, status: r.status },
         update: { score: r.score, status: r.status },
-      }),
-    ),
-  );
-  return roster(evaluation.id, evaluation.courseId);
+      });
+      const before = previous.get(r.studentId);
+      if (!isFinal(r.status)) continue;
+      if (!before || !isFinal(before.status)) available.push(r.studentId);
+      else if (before.status !== r.status || before.score !== r.score) updated.push(r.studentId);
+    }
+    const course = await tx.course.findUnique({ where: { id: evaluation.courseId }, select: { name: true, status: true } });
+    if (course && course.status !== "DRAFT" && available.length + updated.length > 0) {
+      const confirmed = new Set(await confirmedLearnerIds(tx, evaluation.courseId, [...available, ...updated]));
+      const content = { evaluationTitle: evaluation.title, courseName: course.name };
+      await notifyUsers(tx, available.filter((s) => confirmed.has(s)), messages.gradeAvailable(content));
+      await notifyUsers(tx, updated.filter((s) => confirmed.has(s)), messages.gradeUpdated(content));
+    }
+    return roster(evaluation.id, evaluation.courseId, tx);
+  }, TX_OPTIONS);
+}
+
+function isFinal(status: string): boolean {
+  return status === "VALIDATED" || status === "FAILED";
 }
