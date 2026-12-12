@@ -1,29 +1,25 @@
 
-import * as demo from "@/data/demo";
 import { toDashboardData, type DashboardDto } from "./dashboard-adapter";
 import { apiFetch } from "./api";
 import { loginViaBff } from "./auth-client";
-import { USE_DEMO } from "./config";
 import { createResource } from "./resource";
 import { coursesBinding } from "./adapters/courses";
-import { sessionsBinding } from "./adapters/sessions";
+import { sessionsBinding, type SessionDto } from "./adapters/sessions";
 import { enrollmentsBinding } from "./adapters/enrollments";
 import { usersBinding } from "./adapters/users";
 import { trainersResource } from "./trainers-resource";
 import { studentsResource } from "./students-resource";
 import { evaluationsBinding } from "./adapters/evaluations";
-import type { AttendanceRow, AttendanceStatus, DashboardData, Role } from "@/types";
+import type { ScheduleSession } from "./schedule";
+import type { AttendanceRate, AttendanceRow, AttendanceStatus, DashboardData, PlatformSettings, Role } from "@/types";
 
-export const courses = createResource("courses", [], coursesBinding);
+export const courses = createResource(coursesBinding);
 export const students = studentsResource;
 export const trainers = trainersResource;
-export const sessions = createResource("sessions", [], sessionsBinding);
-export const enrollments = createResource("enrollments", [], enrollmentsBinding);
-export const evaluations = createResource("evaluations", [], evaluationsBinding);
-export const schedule = createResource("schedule", demo.demoSchedule);
-export const appUsers = createResource("users", [], usersBinding);
-export const learnerCourses = createResource("me/courses", demo.demoLearnerCourses);
-export const attendanceRates = createResource("reports/attendance", demo.demoAttendanceRates);
+export const sessions = createResource(sessionsBinding);
+export const enrollments = createResource(enrollmentsBinding);
+export const evaluations = createResource(evaluationsBinding);
+export const appUsers = createResource(usersBinding);
 
 // Profil et mot de passe : routes BFF dediees /api/auth/profile et /api/auth/change-password.
 export { changePassword, getCurrentUser, getProfile, updateProfile } from "./profile-resource";
@@ -59,7 +55,59 @@ export async function saveAttendance(sessionId: string, rows: AttendanceRow[]): 
   });
 }
 
-// PATCH /api/settings
-export async function saveSettings(v: Record<string, unknown>): Promise<void> {
-  if (!USE_DEMO) await apiFetch("/api/settings", { method: "PATCH", body: JSON.stringify(v) });
+const SCHEDULE_PAGE_SIZE = 100;
+const SCHEDULE_MAX_PAGES = 10;
+
+// GET /api/training-sessions?from=&to= : sessions qui chevauchent la periode [from, to[ (emploi du temps).
+export async function getSchedule(from: Date, to: Date): Promise<ScheduleSession[]> {
+  const query = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}&sort=startsAt&order=asc&pageSize=${SCHEDULE_PAGE_SIZE}`;
+  const rows: SessionDto[] = [];
+  for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
+    const body = await apiFetch<{ data: SessionDto[]; meta: { totalPages: number } }>(`/training-sessions?${query}&page=${page}`);
+    rows.push(...body.data);
+    if (page >= body.meta.totalPages) break;
+  }
+  return rows.map((dto) => ({
+    id: dto.id,
+    course: dto.course.name,
+    courseId: dto.course.id,
+    trainer: dto.trainer?.name ?? null,
+    trainerId: dto.trainer?.id ?? null,
+    location: dto.location,
+    startsAt: new Date(dto.startsAt),
+    endsAt: new Date(dto.endsAt),
+  }));
+}
+
+interface AttendanceRateDto {
+  courseId: string;
+  course: string;
+  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  enrolled: number;
+  sessions: number;
+  recorded: number;
+  rate: number | null;
+}
+const COURSE_STATUS = { DRAFT: "draft", PUBLISHED: "published", ARCHIVED: "archived" } as const;
+
+// GET /api/admin/reports/attendance
+export async function getAttendanceRates(): Promise<AttendanceRate[]> {
+  const body = await apiFetch<{ data: AttendanceRateDto[] }>("/admin/reports/attendance");
+  return body.data.map((r) => ({
+    id: r.courseId,
+    course: r.course,
+    status: COURSE_STATUS[r.status],
+    enrolled: r.enrolled,
+    sessions: r.sessions,
+    recorded: r.recorded,
+    rate: r.rate,
+  }));
+}
+
+// GET et PATCH /api/admin/settings (persistes dans PostgreSQL)
+export async function getSettings(): Promise<PlatformSettings> {
+  return (await apiFetch<{ settings: PlatformSettings }>("/admin/settings")).settings;
+}
+export async function saveSettings(patch: Partial<PlatformSettings>): Promise<PlatformSettings> {
+  return (await apiFetch<{ settings: PlatformSettings }>("/admin/settings", { method: "PATCH", body: JSON.stringify(patch) })).settings;
 }

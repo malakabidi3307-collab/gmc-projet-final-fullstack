@@ -42,7 +42,11 @@ export async function listSessions(actor: AuthUser, query: ListSessionsQuery) {
     ...(query.courseId ? { courseId: query.courseId } : {}),
     ...(query.trainerId ? { trainerId: query.trainerId } : {}),
   };
-  const where = { AND: [scopeOf(actor), filters] };
+  const period = {
+    ...(query.to ? { startsAt: { lt: query.to } } : {}),
+    ...(query.from ? { endsAt: { gt: query.from } } : {}),
+  };
+  const where = { AND: [scopeOf(actor), filters, period] };
   const orderBy = query.sort === "capacity" ? { capacity: query.order } : { startsAt: query.order };
 
   const [total, rows] = await prisma.$transaction([

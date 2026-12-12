@@ -54,10 +54,6 @@ export interface SessionRow {
   courseId?: string; trainerId?: string | null; startsAtIso?: string; endsAtIso?: string;
 }
 
-export interface ScheduleEvent {
-  id: string; week: number; day: 0 | 1 | 2 | 3 | 4; startHour: number; endHour: number;
-  course: string; trainer: string; location: string;
-}
 export type AttendanceStatus = "present" | "absent" | "late";
 export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus; recorded?: boolean }
 export type EvaluationStatus = "validated" | "pending" | "failed";
@@ -69,8 +65,10 @@ export interface Enrollment { id: string; student: string; course: string; date:
 
 export interface AppNotification { id: string; title: string; body: string; date: string; read: boolean }
 export interface AppUser { id: string; name: string; email: string; role: Role; status?: AccountStatus; phone?: string; specialty?: string; password?: string }
-export interface LearnerCourse { id: string; name: string; trainer: string; progress: number; nextSession: string | null }
-export interface AttendanceRate { id: string; course: string; enrolled: number; rate: number }
+/** Taux de presence d'une formation (GET /api/admin/reports/attendance) : `rate` est null sans presence enregistree. */
+export interface AttendanceRate { id: string; course: string; status: CourseStatus; enrolled: number; sessions: number; recorded: number; rate: number | null }
+/** Parametres de la plateforme (GET et PATCH /api/admin/settings). */
+export interface PlatformSettings { organization: string; emailSessions: boolean; emailEnrollments: boolean; weeklyReport: boolean }
 export interface DashboardAlert { id: string; tone: "warning" | "danger" | "info"; text: string }
 export interface DashboardData {
   stats: Stat[]; sessions: UpcomingSession[]; alerts: DashboardAlert[]; months: string[]; enrollments: number[]; period?: string;

@@ -1,5 +1,4 @@
 import { ApiError, apiFetch } from "./api";
-import { USE_DEMO } from "./config";
 
 export interface Resource<T extends { id: string }> {
   list(): Promise<T[]>;
@@ -64,28 +63,12 @@ function apiResource<T extends { id: string }, Dto>(api: ApiBinding<T, Dto>): Re
   };
 }
 
-/**
- * Avec un adaptateur : toujours l'API reelle (PostgreSQL).
- * Sans adaptateur : donnees de demonstration, le temps que la ressource soit migree.
- */
-export function createResource<T extends { id: string }, Dto = never>(
-  _path: string,
-  seed: T[],
-  api?: ApiBinding<T, Dto>,
-): Resource<T> {
-  if (api) return apiResource(api);
-  void USE_DEMO;
-  let store = [...seed];
-  const wait = () => new Promise((r) => setTimeout(r, 150));
-  return {
-    async list() { await wait(); return [...store]; },
-    async get(id) { await wait(); return store.find((x) => x.id === id); },
-    async create(input) { await wait(); const item = { ...input, id: crypto.randomUUID() } as T; store = [item, ...store]; return item; },
-    async update(id, patch) {
-      await wait(); const cur = store.find((x) => x.id === id);
-      if (!cur) throw new Error("Introuvable");
-      const next = { ...cur, ...patch }; store = store.map((x) => (x.id === id ? next : x)); return next;
-    },
-    async remove(id) { await wait(); store = store.filter((x) => x.id !== id); },
-  };
+/** Toute ressource passe par l'API reelle (PostgreSQL) : plus aucune donnee de demonstration. */
+export function createResource<T extends { id: string }, Dto>(api: ApiBinding<T, Dto>): Resource<T>;
+/** @deprecated Ancienne signature : les deux premiers arguments sont ignores. */
+export function createResource<T extends { id: string }, Dto>(path: string, seed: readonly T[], api: ApiBinding<T, Dto>): Resource<T>;
+export function createResource<T extends { id: string }, Dto>(...args: [ApiBinding<T, Dto>] | [string, readonly T[], ApiBinding<T, Dto>]): Resource<T> {
+  const api = args.length === 1 ? args[0] : args[2];
+  if (!api) throw new Error("Une ressource doit etre liee a l'API.");
+  return apiResource(api);
 }
