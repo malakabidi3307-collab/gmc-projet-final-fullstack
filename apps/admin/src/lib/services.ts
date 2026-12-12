@@ -12,7 +12,7 @@ import { usersBinding } from "./adapters/users";
 import { trainersResource } from "./trainers-resource";
 import { studentsResource } from "./students-resource";
 import { evaluationsBinding } from "./adapters/evaluations";
-import type { AttendanceRow, AttendanceStatus, CurrentUser, DashboardData, Role } from "@/types";
+import type { AttendanceRow, AttendanceStatus, DashboardData, Role } from "@/types";
 
 export const courses = createResource("courses", [], coursesBinding);
 export const students = studentsResource;
@@ -21,20 +21,12 @@ export const sessions = createResource("sessions", [], sessionsBinding);
 export const enrollments = createResource("enrollments", [], enrollmentsBinding);
 export const evaluations = createResource("evaluations", [], evaluationsBinding);
 export const schedule = createResource("schedule", demo.demoSchedule);
-export const notifications = createResource("notifications", demo.demoNotifications);
 export const appUsers = createResource("users", [], usersBinding);
 export const learnerCourses = createResource("me/courses", demo.demoLearnerCourses);
 export const attendanceRates = createResource("reports/attendance", demo.demoAttendanceRates);
 
-// GET /api/auth/me
-export async function getCurrentUser(): Promise<CurrentUser> {
-  if (!USE_DEMO) return apiFetch<CurrentUser>("/api/auth/me");
-  return demo.demoUser;
-}
-// PATCH /api/auth/me
-export async function updateProfile(patch: { name: string; email: string; phone: string }): Promise<void> {
-  if (!USE_DEMO) await apiFetch("/api/auth/me", { method: "PATCH", body: JSON.stringify(patch) });
-}
+// Profil et mot de passe : routes BFF dediees /api/auth/profile et /api/auth/change-password.
+export { changePassword, getCurrentUser, getProfile, updateProfile } from "./profile-resource";
 // POST /api/auth/login
 export async function login(creds: { email: string; password: string }): Promise<void> {
   await loginViaBff(creds);
@@ -67,10 +59,6 @@ export async function saveAttendance(sessionId: string, rows: AttendanceRow[]): 
   });
 }
 
-// POST /api/auth/password
-export async function changePassword(v: { current: string; next: string }): Promise<void> {
-  if (!USE_DEMO) await apiFetch("/api/auth/password", { method: "POST", body: JSON.stringify(v) });
-}
 // PATCH /api/settings
 export async function saveSettings(v: Record<string, unknown>): Promise<void> {
   if (!USE_DEMO) await apiFetch("/api/settings", { method: "PATCH", body: JSON.stringify(v) });

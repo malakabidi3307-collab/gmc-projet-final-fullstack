@@ -3,7 +3,7 @@ import { SESSION_COOKIE, backendUnavailable, callBackend, rawCookie, toResponse 
 import { forbiddenOrigin, isTrustedOrigin } from "@/lib/server/origin";
 
 // Seules ces ressources Express sont accessibles ; /auth passe par ses propres routes.
-const ALLOWED = new Set(["admin", "courses", "enrollments", "evaluations", "health", "training-sessions", "users"]);
+const ALLOWED = new Set(["admin", "courses", "enrollments", "evaluations", "health", "notifications", "training-sessions", "users"]);
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

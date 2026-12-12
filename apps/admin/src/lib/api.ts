@@ -2,6 +2,9 @@
 // Les chemins sont ceux d'Express, sans prefixe : "/courses" ou "/admin/dashboard" ("/api/courses" est aussi accepte).
 const BASE = "/api/backend";
 
+// Routes BFF dediees (profil, mot de passe) : appelees telles quelles, hors du proxy generique.
+const targetUrl = (path: string) => (path.startsWith("/api/auth/") ? path : `${BASE}${path.replace(/^\/api(?=\/)/, "")}`);
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -32,7 +35,7 @@ async function toError(res: Response): Promise<ApiError> {
 
 async function send(path: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(`${BASE}${path.replace(/^\/api(?=\/)/, "")}`, {
+    return await fetch(targetUrl(path), {
       ...init,
       credentials: "same-origin",
       cache: "no-store",
