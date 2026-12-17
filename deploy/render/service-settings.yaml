@@ -1,0 +1,40 @@
+# REFERENCE des reglages du service Render de l'API (offre Free). Ce fichier n'est PAS un Blueprint actif :
+# il est volontairement hors de render.yaml pour ne pas creer de second service ni declencher de facturation.
+# Recopier ces valeurs dans le tableau de bord Render (Settings) du service existant ; voir docs/DEPLOIEMENT.md.
+# (La syntaxe suit le schema Blueprint de Render afin qu'il puisse etre valide avec `render blueprint validate` si vous l'installez un jour.)
+services:
+  - type: web
+    name: REMPLACER_PAR_LE_NOM_DU_SERVICE_EXISTANT
+    runtime: node
+    plan: free                    # offre gratuite : ne jamais passer a un plan payant
+    region: frankfurt             # meme region que Neon (Frankfurt) et que les fonctions Vercel (fra1)
+    branch: main
+    # npx pnpm@12.6.0 : version epinglee, identique a "packageManager" du depot (aucune installation globale).
+    # NODE_ENV=development uniquement pour l'installation : Render definit NODE_ENV=production, ce qui omettrait
+    # typescript et prisma (devDependencies) necessaires a la compilation.
+    buildCommand: >-
+      NODE_ENV=development npx --yes pnpm@12.6.0 install --frozen-lockfile --filter @ifag/corebackend... &&
+      npx --yes pnpm@12.6.0 --filter @ifag/corebackend exec prisma generate &&
+      npx --yes pnpm@12.6.0 --filter @ifag/corebackend build
+    startCommand: node apps/corebackend/dist/server.js
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"      # Settings > Build & Deploy > Auto-Deploy = Off : seul GitHub Actions deploie, apres la CI
+    envVars:
+      - key: NODE_VERSION
+        value: 24.18.0
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SAME_SITE
+        value: lax
+      - key: DATABASE_URL          # chaine Neon POOLEE (-pooler), saisie dans Render uniquement
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: BFF_SHARED_SECRET
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: ADMIN_ORIGIN
+        sync: false

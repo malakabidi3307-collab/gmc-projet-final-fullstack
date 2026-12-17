@@ -1,7 +1,12 @@
-name: Deploy (squelette, inactif)
+name: Deploy (production)
 
-# Squelette du futur deploiement. AUCUN fournisseur choisi, AUCUN deploiement reel.
-# Les jobs de deploiement ne s'executent que si la variable de depot DEPLOY_ENABLED vaut "true" (absente par defaut).
+# Deploiement 100 % gratuit : base Neon, API Render (Free), applications Web et Admin sur Vercel (Hobby).
+# Regles :
+#  - on ne deploie QU'UN commit de main dont la CI complete est verte (workflow_run apres "CI", ou lancement manuel verifie) ;
+#  - les hebergeurs ne deploient JAMAIS seuls (Render : deploiement automatique desactive ; Vercel : git.deploymentEnabled=false) ;
+#  - les secrets ne vivent que dans l'environnement GitHub "production" (jamais dans le depot) ;
+#  - ordre : migrations (prisma migrate deploy, jamais de reinitialisation) -> API -> Web et Admin -> controles.
+# Interrupteur : tant que la variable de depot DEPLOY_ENABLED n'est pas "true", rien n'est deploye.
 on:
   workflow_run:
     workflows: [CI]
@@ -9,21 +14,31 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      environment:
-        description: "Environnement cible"
-        type: choice
-        options: [staging, production]
-        default: staging
       sha:
-        description: "SHA complet deja valide par la CI sur main"
+        description: "SHA complet deja valide par la CI sur main (pour un retour arriere : un SHA anterieur)"
         required: true
+      target:
+        description: "Composant a deployer"
+        type: choice
+        options: [all, backend, web, admin]
+        default: all
+      run_migrations:
+        description: "Appliquer les migrations (a decocher pour un retour arriere de code)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+# Un seul deploiement de production a la fois ; on n'annule jamais un deploiement en cours.
 concurrency:
-  group: deploy-${{ inputs.environment || 'staging' }}
+  group: deploy-production
   cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  # Fuseau des tests : celui dans lequel la suite a ete validee (utile si la CI est rejouee ici).
+  TZ: Africa/Lagos
 
 jobs:
   # Controle obligatoire : on ne deploie qu'un commit de main dont la CI complete est verte.
@@ -36,56 +51,190 @@ jobs:
       actions: read
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      proceed: ${{ steps.resolve.outputs.proceed }}
     steps:
-      - name: Determiner le commit
+      - name: Determiner le commit a deployer
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          ENABLED: ${{ vars.DEPLOY_ENABLED }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_SHA: ${{ inputs.sha }}
         run: |
+          set -euo pipefail
+          skip() { echo "proceed=false" >> "$GITHUB_OUTPUT"; echo "::notice::$1"; exit 0; }
+          [ "$ENABLED" = "true" ] || skip "Deploiement desactive : definir la variable de depot DEPLOY_ENABLED=true pour l'activer."
           if [ "$EVENT" = "workflow_run" ]; then
-            [ "$RUN_CONCLUSION" = "success" ] || { echo "::error::La CI n'est pas en succes."; exit 1; }
-            [ "$RUN_EVENT" = "push" ] || { echo "Execution CI non issue d'un push sur main : rien a deployer."; exit 1; }
+            [ "$RUN_CONCLUSION" = "success" ] || skip "La CI n'est pas en succes (${RUN_CONCLUSION}) : rien a deployer."
+            [ "$RUN_EVENT" = "push" ] || skip "Execution CI non issue d'un push sur main (${RUN_EVENT}) : rien a deployer."
             sha="$RUN_SHA"
           else
             sha="$INPUT_SHA"
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Le SHA doit etre complet (40 caracteres hexadecimaux)."; exit 1; }
             ok=$(gh run list --repo "${{ github.repository }}" --workflow ci.yml --branch main --event push --commit "$sha" --status success --json conclusion --jq 'length')
             [ "${ok:-0}" -ge 1 ] || { echo "::error::Aucune CI reussie sur main pour $sha : deploiement refuse."; exit 1; }
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
           echo "Commit valide par la CI : $sha"
 
-  deploy-staging:
-    name: Deploiement staging (a implementer)
+  # ---------------------------------------------------------------------------
+  # 1) Base de donnees (migrations) puis API Render
+  # ---------------------------------------------------------------------------
+  deploy-backend:
+    name: API (Neon migrations puis Render)
     needs: verify-ci
-    if: ${{ vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_run' || inputs.environment == 'staging') }}
+    if: ${{ needs.verify-ci.outputs.proceed == 'true' && (github.event_name == 'workflow_run' || inputs.target == 'all' || inputs.target == 'backend') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: staging
+    timeout-minutes: 40
+    # L'environnement "production" porte les secrets et, si le depot le permet, une approbation manuelle.
+    environment:
+      name: production
+      url: ${{ vars.API_URL }}
+    env:
+      SHA: ${{ needs.verify-ci.outputs.sha }}
+      API_URL: ${{ vars.API_URL }}
+      RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && !inputs.run_migrations && 'false' || 'true' }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify-ci.outputs.sha }}
-      - name: Deploiement (a definir dans le prochain lot)
-        run: |
-          echo "Deploiement staging de ${{ needs.verify-ci.outputs.sha }} : etapes a definir (fournisseur, migrations prisma migrate deploy, sante /api/health)."
+          persist-credentials: false
 
-  deploy-production:
-    name: Deploiement production (a implementer)
-    needs: verify-ci
-    if: ${{ vars.DEPLOY_ENABLED == 'true' && github.event_name == 'workflow_dispatch' && inputs.environment == 'production' }}
+      - name: Garde-fous (variables presentes, base non locale, URL en https)
+        env:
+          DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
+        run: node scripts/deploy/deploy-guard.mjs backend
+
+      - name: Verifier que Render ne deploie pas seul
+        run: |
+          set -euo pipefail
+          auto=$(curl -fsS -H "Authorization: Bearer ${RENDER_API_KEY}" -H "Accept: application/json" "https://api.render.com/v1/services/${RENDER_SERVICE_ID}" | jq -r '[.autoDeployTrigger // empty, .autoDeploy // empty] | join(",")')
+          case ",${auto}," in
+            *,off,*|*,no,*) echo "Deploiement automatique Render desactive (${auto})." ;;
+            ",,") echo "::warning::Etat du deploiement automatique Render illisible : verifier Settings > Build & Deploy > Auto-Deploy = Off." ;;
+            *) echo "::error::Le deploiement automatique Render est actif (${auto}) : il deploierait avant la CI. Mettre Auto-Deploy sur Off."; exit 1 ;;
+          esac
+
+      - uses: ./.github/actions/setup
+        if: ${{ env.RUN_MIGRATIONS == 'true' }}
+
+      # Migrations Prisma sur Neon (chaine DIRECTE, non poolee). Uniquement "migrate deploy" : jamais reset, jamais db push.
+      - name: Appliquer les migrations (prisma migrate deploy)
+        if: ${{ env.RUN_MIGRATIONS == 'true' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT }}
+        run: |
+          set -euo pipefail
+          # Le calcul Neon Free peut etre en veille : jusqu'a 3 essais (migrate deploy est idempotent et verrouille).
+          for attempt in 1 2 3; do
+            if pnpm --filter @ifag/corebackend exec prisma migrate deploy; then break; fi
+            [ "$attempt" -lt 3 ] || { echo "::error::Echec de prisma migrate deploy apres 3 essais."; exit 1; }
+            echo "Nouvel essai dans 15 s..."; sleep 15
+          done
+          pnpm --filter @ifag/corebackend exec prisma migrate status
+
+      - name: Declencher le deploiement Render du commit exact
+        id: render
+        run: |
+          set -euo pipefail
+          resp=$(curl -fsS -X POST "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys" \
+            -H "Authorization: Bearer ${RENDER_API_KEY}" -H "Accept: application/json" -H "Content-Type: application/json" \
+            -d "{\"commitId\":\"${SHA}\"}")
+          id=$(echo "$resp" | jq -r '.id // .deploy.id // empty')
+          [ -n "$id" ] || { echo "::error::Render n'a pas renvoye d'identifiant de deploiement."; exit 1; }
+          echo "deploy_id=$id" >> "$GITHUB_OUTPUT"
+          echo "Deploiement Render lance : $id (commit $SHA)"
+
+      - name: Attendre la mise en ligne (Render)
+        env:
+          DEPLOY_ID: ${{ steps.render.outputs.deploy_id }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 80); do
+            status=$(curl -fsS -H "Authorization: Bearer ${RENDER_API_KEY}" -H "Accept: application/json" "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys/${DEPLOY_ID}" | jq -r '.status')
+            echo "[$i] statut Render : $status"
+            case "$status" in
+              live) exit 0 ;;
+              build_failed|update_failed|canceled|pre_deploy_failed|deactivated) echo "::error::Deploiement Render en echec ($status). L'ancienne version reste en ligne ; voir docs/DEPLOIEMENT.md (retour arriere)."; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::Delai depasse (20 minutes) en attente du deploiement Render."; exit 1
+
+      - name: Controles de l'API (tolere le demarrage a froid)
+        run: node scripts/deploy/post-deploy-check.mjs --only=api --wait=240
+
+  # ---------------------------------------------------------------------------
+  # 2) Applications Next.js sur Vercel (apres l'API, car les BFF l'appellent)
+  # ---------------------------------------------------------------------------
+  deploy-web:
+    name: Web (Vercel)
+    needs: [verify-ci, deploy-backend]
+    if: ${{ !cancelled() && needs.verify-ci.outputs.proceed == 'true' && (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped') && (github.event_name == 'workflow_run' || inputs.target == 'all' || inputs.target == 'web') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # L'environnement "production" doit exiger une approbation manuelle (voir LISEZ-MOI.md).
-    environment: production
+    environment:
+      name: production
+      url: ${{ vars.WEB_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify-ci.outputs.sha }}
-      - name: Deploiement (a definir dans le prochain lot)
-        run: |
-          echo "Deploiement production de ${{ needs.verify-ci.outputs.sha }} : etapes a definir."
+          persist-credentials: false
+      - name: Garde-fous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_WEB }}
+          DEPLOY_URL: ${{ vars.WEB_URL }}
+        run: node scripts/deploy/deploy-guard.mjs web
+      - uses: ./.github/actions/deploy-vercel
+        with:
+          app: web
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID_WEB }}
+      - name: Controles de l'application Web
+        env:
+          API_URL: ${{ vars.API_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: node scripts/deploy/post-deploy-check.mjs --only=web --wait=240
+
+  deploy-admin:
+    name: Admin (Vercel)
+    needs: [verify-ci, deploy-backend]
+    if: ${{ !cancelled() && needs.verify-ci.outputs.proceed == 'true' && (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped') && (github.event_name == 'workflow_run' || inputs.target == 'all' || inputs.target == 'admin') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.ADMIN_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
+          persist-credentials: false
+      - name: Garde-fous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_ADMIN }}
+          DEPLOY_URL: ${{ vars.ADMIN_URL }}
+        run: node scripts/deploy/deploy-guard.mjs admin
+      - uses: ./.github/actions/deploy-vercel
+        with:
+          app: admin
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID_ADMIN }}
+      - name: Controles de l'application Admin
+        env:
+          API_URL: ${{ vars.API_URL }}
+          ADMIN_URL: ${{ vars.ADMIN_URL }}
+        run: node scripts/deploy/post-deploy-check.mjs --only=admin --wait=240

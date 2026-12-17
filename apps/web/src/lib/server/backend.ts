@@ -36,9 +36,19 @@ export function rawCookie(header: string | null, name: string): string | undefin
  * Adresse du client telle que vue par le premier proxy de confiance : derniere entree de X-Forwarded-For
  * (les entrees precedentes sont fournies par le client et ne sont pas fiables).
  */
-export function clientIpOf(request: { headers: Headers }): string | undefined {
+export function clientIpOf(request: { headers: Pick<Headers, "get"> }): string | undefined {
   const last = request.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
   return last && /^[0-9a-fA-F:.]{3,45}$/.test(last) ? last : undefined;
+}
+
+/** Adresse du client de la requete en cours (hors requete : tests, scripts), lue dans X-Forwarded-For pose par la plateforme. */
+async function requestClientIp(): Promise<string | undefined> {
+  try {
+    const { headers } = await import("next/headers");
+    return clientIpOf({ headers: await headers() });
+  } catch {
+    return undefined;
+  }
 }
 
 export async function callBackend(
@@ -57,6 +67,13 @@ export async function callBackend(
   if (init.cookie) headers.Cookie = init.cookie;
   if (init.userAgent) headers["User-Agent"] = init.userAgent;
   if (init.clientIp) headers["X-Forwarded-For"] = init.clientIp;
+  // Secret partage avec Express : il prouve que l'adresse du client relayee ci-dessous vient bien de ce BFF (jamais expose au navigateur).
+  const sharedSecret = process.env.BFF_SHARED_SECRET;
+  if (sharedSecret) {
+    headers["X-BFF-Secret"] = sharedSecret;
+    const clientIp = init.clientIp ?? (await requestClientIp());
+    if (clientIp) headers["X-Client-IP"] = clientIp;
+  }
   if (init.json !== undefined || init.rawBody) headers["Content-Type"] = "application/json";
 
   const res = await fetch(`${API_URL}${path}`, {

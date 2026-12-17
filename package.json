@@ -9,6 +9,9 @@
     "lint:web": "pnpm --filter @ifag/web lint",
     "e2e": "pnpm --filter @ifag/e2e test",
     "e2e:browsers": "pnpm --filter @ifag/e2e browsers",
-    "e2e:report": "pnpm --filter @ifag/e2e report"
+    "e2e:report": "pnpm --filter @ifag/e2e report",
+    "test:deploy": "node --test \"scripts/deploy/tests/*.test.mjs\"",
+    "deploy:check": "node scripts/deploy/post-deploy-check.mjs",
+    "deploy:db": "node scripts/deploy/prod-db-task.mjs"
   }
 }

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { randomInt } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import { hashPassword } from "../lib/password.js";
+import { isSeedTargetAllowed } from "../lib/seed-guard.js";
 
 const SEED_DOMAIN = "example.com";
 const SEED_PREFIX = "ifag-demo";
@@ -66,7 +67,7 @@ async function main() {
 
   const databaseName = new URL(databaseUrl).pathname.replace(/^\//, "");
 
-  if (databaseName !== "ifag_db") {
+  if (!isSeedTargetAllowed(databaseName, databaseUrl, process.env.IFAG_ALLOW_REMOTE_DEMO_SEED)) {
     throw new Error(
       `Base non autorisée : ${databaseName}. Ce script est réservé à ifag_db.`,
     );
