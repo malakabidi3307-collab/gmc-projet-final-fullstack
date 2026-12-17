@@ -1,0 +1,39 @@
+name: Warm-up API (facultatif)
+
+# Render Free met l'API en veille apres 15 minutes sans trafic (reveil ~1 minute).
+# Ce workflow (OFF par defaut) appelle UNIQUEMENT la sonde publique /api/health, sans secret, pendant les heures ouvrables.
+# Budget : ~13 h x 5 jours = ~280 h/mois, sous les 750 h gratuites de Render. Les declenchements planifies de GitHub peuvent
+# etre retardes : un reveil a froid reste possible. Activer avec la variable de depot WARMUP_ENABLED=true.
+# Avant une demonstration, le lancement manuel (Run workflow) reveille aussi l'API et attend qu'elle reponde.
+on:
+  schedule:
+    # Du lundi au vendredi, toutes les 10 minutes de 07:00 a 19:50 UTC.
+    - cron: "*/10 7-19 * * 1-5"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: warmup
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    name: Reveiller l'API
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.WARMUP_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Appeler /api/health jusqu'a la reponse
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          set -euo pipefail
+          [[ "$API_URL" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "::error::Variable API_URL absente ou invalide (origine https attendue)."; exit 1; }
+          for i in $(seq 1 24); do
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "${API_URL}/api/health" || true)
+            echo "[$i] statut : ${code:-aucun}"
+            [ "$code" = "200" ] && exit 0
+            sleep 5
+          done
+          echo "::error::L'API ne repond pas apres 2 minutes."; exit 1

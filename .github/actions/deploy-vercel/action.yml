@@ -1,0 +1,48 @@
+name: Deployer une application sur Vercel
+description: Build local (Actions) puis publication du resultat pre-construit sur le projet Vercel indique. Aucun secret n'est ecrit dans le depot ni dans les journaux.
+
+inputs:
+  app:
+    description: "Application : web ou admin (informatif)"
+    required: true
+  vercel-token:
+    description: "Jeton d'acces Vercel (secret GitHub)"
+    required: true
+  vercel-org-id:
+    description: "Identifiant de l'equipe ou du compte Vercel"
+    required: true
+  vercel-project-id:
+    description: "Identifiant du projet Vercel de cette application"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup
+
+    # Le projet Vercel porte le "Root Directory" (apps/web ou apps/admin) : la CLI est lancee depuis la racine du depot.
+    - name: Recuperer la configuration du projet (variables de production)
+      shell: bash
+      env:
+        VERCEL_TOKEN: ${{ inputs.vercel-token }}
+        VERCEL_ORG_ID: ${{ inputs.vercel-org-id }}
+        VERCEL_PROJECT_ID: ${{ inputs.vercel-project-id }}
+      run: npx --yes vercel@69.4.0 pull --yes --environment=production --token "$VERCEL_TOKEN"
+
+    - name: Construire (${{ inputs.app }})
+      shell: bash
+      env:
+        VERCEL_TOKEN: ${{ inputs.vercel-token }}
+        VERCEL_ORG_ID: ${{ inputs.vercel-org-id }}
+        VERCEL_PROJECT_ID: ${{ inputs.vercel-project-id }}
+      run: npx --yes vercel@69.4.0 build --prod --token "$VERCEL_TOKEN"
+
+    - name: Publier en production (${{ inputs.app }})
+      shell: bash
+      env:
+        VERCEL_TOKEN: ${{ inputs.vercel-token }}
+        VERCEL_ORG_ID: ${{ inputs.vercel-org-id }}
+        VERCEL_PROJECT_ID: ${{ inputs.vercel-project-id }}
+      run: |
+        url=$(npx --yes vercel@69.4.0 deploy --prebuilt --prod --token "$VERCEL_TOKEN")
+        echo "Deploiement publie : $url"

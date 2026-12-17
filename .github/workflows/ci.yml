@@ -50,6 +50,8 @@ jobs:
         run: pnpm --filter @ifag/admin exec tsc --noEmit
       - name: TypeScript E2E
         run: pnpm --filter @ifag/e2e typecheck
+      - name: Tests des scripts de deploiement
+        run: node --test "scripts/deploy/tests/*.test.mjs"
 
   test-backend:
     name: Tests Backend (PostgreSQL ifag_test)

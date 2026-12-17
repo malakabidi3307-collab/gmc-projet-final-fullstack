@@ -32,12 +32,17 @@ const envSchema = z
     AUTH_RATE_LIMIT_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
     // Nombre de proxys de confiance devant l'API (0 = aucun) ; indispensable pour lire la vraie IP des clients.
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).optional(),
+    // Secret partage avec le BFF : il permet a Express de croire l'adresse du client relayee par Next.js (voir lib/client-ip.ts).
+    BFF_SHARED_SECRET: z.preprocess((value) => (value === "" ? undefined : value), z.string().min(32).optional()),
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV !== "production") return;
     // Configuration de production : jamais de secret d'exemple, jamais d'origine non chiffree.
     if (PLACEHOLDER_SECRET.test(value.JWT_SECRET)) {
       ctx.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "secret d'exemple interdit en production" });
+    }
+    if (value.BFF_SHARED_SECRET && PLACEHOLDER_SECRET.test(value.BFF_SHARED_SECRET)) {
+      ctx.addIssue({ code: "custom", path: ["BFF_SHARED_SECRET"], message: "secret d'exemple interdit en production" });
     }
     for (const key of ["WEB_ORIGIN", "ADMIN_ORIGIN"] as const) {
       if (!value[key].startsWith("https://")) ctx.addIssue({ code: "custom", path: [key], message: "https obligatoire en production" });
