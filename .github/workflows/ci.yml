@@ -126,7 +126,7 @@ jobs:
           prisma: ${{ matrix.app == 'corebackend' && 'true' || 'false' }}
       - name: Cache de compilation Next.js
         if: ${{ matrix.app != 'corebackend' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/${{ matrix.app }}/.next/cache
           key: next-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles(format('apps/{0}/src/**', matrix.app)) }}
@@ -194,7 +194,7 @@ jobs:
           prisma: "true"
       - name: Cache des navigateurs Playwright
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
