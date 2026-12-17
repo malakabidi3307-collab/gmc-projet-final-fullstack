@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Builds generes (non analyses) : .next-e2e est produit par les tests E2E (NEXT_DIST_DIR) ; le code source reste entierement lint.
+    ".next-e2e/**",
   ]),
 ]);
 

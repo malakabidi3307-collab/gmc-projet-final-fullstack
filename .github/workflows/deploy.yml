@@ -1,0 +1,91 @@
+name: Deploy (squelette, inactif)
+
+# Squelette du futur deploiement. AUCUN fournisseur choisi, AUCUN deploiement reel.
+# Les jobs de deploiement ne s'executent que si la variable de depot DEPLOY_ENABLED vaut "true" (absente par defaut).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environnement cible"
+        type: choice
+        options: [staging, production]
+        default: staging
+      sha:
+        description: "SHA complet deja valide par la CI sur main"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  # Controle obligatoire : on ne deploie qu'un commit de main dont la CI complete est verte.
+  verify-ci:
+    name: Controle du succes de la CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Determiner le commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          if [ "$EVENT" = "workflow_run" ]; then
+            [ "$RUN_CONCLUSION" = "success" ] || { echo "::error::La CI n'est pas en succes."; exit 1; }
+            [ "$RUN_EVENT" = "push" ] || { echo "Execution CI non issue d'un push sur main : rien a deployer."; exit 1; }
+            sha="$RUN_SHA"
+          else
+            sha="$INPUT_SHA"
+            ok=$(gh run list --repo "${{ github.repository }}" --workflow ci.yml --branch main --event push --commit "$sha" --status success --json conclusion --jq 'length')
+            [ "${ok:-0}" -ge 1 ] || { echo "::error::Aucune CI reussie sur main pour $sha : deploiement refuse."; exit 1; }
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Commit valide par la CI : $sha"
+
+  deploy-staging:
+    name: Deploiement staging (a implementer)
+    needs: verify-ci
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_run' || inputs.environment == 'staging') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
+      - name: Deploiement (a definir dans le prochain lot)
+        run: |
+          echo "Deploiement staging de ${{ needs.verify-ci.outputs.sha }} : etapes a definir (fournisseur, migrations prisma migrate deploy, sante /api/health)."
+
+  deploy-production:
+    name: Deploiement production (a implementer)
+    needs: verify-ci
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && github.event_name == 'workflow_dispatch' && inputs.environment == 'production' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # L'environnement "production" doit exiger une approbation manuelle (voir LISEZ-MOI.md).
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-ci.outputs.sha }}
+      - name: Deploiement (a definir dans le prochain lot)
+        run: |
+          echo "Deploiement production de ${{ needs.verify-ci.outputs.sha }} : etapes a definir."
