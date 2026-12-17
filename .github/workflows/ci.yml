@@ -1,0 +1,245 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "release/**"]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Lundi 04:17 UTC : detecte les nouvelles vulnerabilites et les derives d'environnement meme sans commit.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+# Principe du moindre privilege : lecture du depot uniquement. Aucun secret n'est utilise par la CI.
+permissions:
+  contents: read
+
+# Une seule execution par PR / branche : une nouvelle poussee annule l'execution obsolete (jamais sur main).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CI: "true"
+  # Fuseau des tests : celui dans lequel la suite a ete validee (Windows/Africa/Lagos).
+  TZ: Africa/Lagos
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Etape 1 : verifications independantes, en parallele
+  # ---------------------------------------------------------------------------
+  lint-typecheck:
+    name: ESLint et TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          prisma: "true"
+      - name: ESLint Web
+        run: pnpm --filter @ifag/web lint
+      - name: ESLint Admin
+        run: pnpm --filter @ifag/admin lint
+      - name: TypeScript Backend
+        run: pnpm --filter @ifag/corebackend typecheck
+      - name: TypeScript Web
+        run: pnpm --filter @ifag/web exec tsc --noEmit
+      - name: TypeScript Admin
+        run: pnpm --filter @ifag/admin exec tsc --noEmit
+      - name: TypeScript E2E
+        run: pnpm --filter @ifag/e2e typecheck
+
+  test-backend:
+    name: Tests Backend (PostgreSQL ifag_test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          # Mot de passe jetable d'un conteneur detruit en fin de job (aucun secret reel).
+          POSTGRES_PASSWORD: postgres
+          # Base dediee aux tests, creee au demarrage du service. Jamais ifag_db.
+          POSTGRES_DB: ifag_test
+          TZ: Africa/Lagos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ifag_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Valeurs propres a la CI. test-env.ts exige un nom de base finissant par _test.
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ifag_test?schema=public
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else-0123456789
+      WEB_ORIGIN: http://localhost:3000
+      ADMIN_ORIGIN: http://localhost:3001
+    steps:
+      - uses: actions/checkout@v4
+      - name: Garde-fou base de donnees
+        run: |
+          case "$DATABASE_URL" in
+            */ifag_test\?*|*/ifag_test) echo "Base de test : OK" ;;
+            *) echo "::error::DATABASE_URL doit viser ifag_test (jamais ifag_db ni une base de production)."; exit 1 ;;
+          esac
+      - uses: ./.github/actions/setup
+        with:
+          prisma: "true"
+      - name: Appliquer les migrations sur ifag_test
+        run: |
+          pnpm --filter @ifag/corebackend exec prisma migrate deploy
+          pnpm --filter @ifag/corebackend exec prisma migrate status
+      - name: Tests Backend
+        run: pnpm --filter @ifag/corebackend test
+
+  test-frontend:
+    name: Tests ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Tests ${{ matrix.app }}
+        run: pnpm --filter @ifag/${{ matrix.app }} test
+
+  build:
+    name: Build ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [corebackend, web, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          prisma: ${{ matrix.app == 'corebackend' && 'true' || 'false' }}
+      - name: Cache de compilation Next.js
+        if: ${{ matrix.app != 'corebackend' }}
+        uses: actions/cache@v4
+        with:
+          path: apps/${{ matrix.app }}/.next/cache
+          key: next-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles(format('apps/{0}/src/**', matrix.app)) }}
+          restore-keys: |
+            next-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Build ${{ matrix.app }}
+        run: pnpm --filter @ifag/${{ matrix.app }} build
+
+  audit:
+    name: Audit des dependances
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: "Audit de production (bloquant : critique, et elevee non documentee)"
+        run: |
+          pnpm audit --prod --json > audit-prod.json || true
+          node .github/scripts/audit-policy.mjs audit-prod.json --scope prod
+      - name: "Audit complet, outils de developpement compris (bloquant : critique uniquement)"
+        if: ${{ !cancelled() }}
+        run: |
+          pnpm audit --json > audit-all.json || true
+          node .github/scripts/audit-policy.mjs audit-all.json --scope all
+      - name: Conserver les rapports d'audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-dependances
+          path: audit-*.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Etape 2 : E2E, seulement si lint, types et tests unitaires sont verts
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: E2E Playwright (PostgreSQL ifag_e2e)
+    needs: [lint-typecheck, test-backend, test-frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          # Base de maintenance seulement : ifag_e2e est (re)creee par apps/e2e/scripts/prepare-db.mjs.
+          POSTGRES_DB: postgres
+          TZ: Africa/Lagos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # prepare-db.mjs refuse toute base dont le nom n'est pas exactement ifag_e2e, tout hote non local et NODE_ENV=production.
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ifag_e2e?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          prisma: "true"
+      - name: Cache des navigateurs Playwright
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Installer Chromium et ses dependances systeme
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: pnpm --filter @ifag/e2e exec playwright install --with-deps chromium
+      - name: Installer les dependances systeme de Chromium (navigateur en cache)
+        if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
+        run: pnpm --filter @ifag/e2e exec playwright install-deps chromium
+      - name: Tests E2E (preparation de ifag_e2e, API, Web et Admin demarres par Playwright)
+        run: pnpm e2e
+      - name: Rapport HTML Playwright
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/e2e/playwright-report
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Traces et captures des echecs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: apps/e2e/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # Controle unique a exiger dans la protection de branche
+  # ---------------------------------------------------------------------------
+  ci-success:
+    name: CI success
+    if: ${{ always() }}
+    needs: [lint-typecheck, test-backend, test-frontend, build, audit, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Tous les jobs doivent etre reussis
+        run: |
+          results="${{ join(needs.*.result, ' ') }}"
+          echo "Resultats : $results"
+          for r in $results; do
+            if [ "$r" != "success" ]; then
+              echo "::error::Au moins un job n'est pas en succes (echec, annulation ou saut)."
+              exit 1
+            fi
+          done

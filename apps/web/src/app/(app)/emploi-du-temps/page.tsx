@@ -1,3 +1,7 @@
 import { WeekSchedule } from "@/components/ifag/week-schedule";
+import { requireWebRole } from "@/lib/server/session";
 
-export default function Page() { return <WeekSchedule />; }
+export default async function Page() {
+  await requireWebRole("trainer");
+  return <WeekSchedule />;
+}

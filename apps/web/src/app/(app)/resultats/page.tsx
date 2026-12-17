@@ -1,3 +1,7 @@
-import { EvaluationsView } from "@/components/ifag/evaluations-view";
+import { ResultsView } from "@/components/ifag/evaluations-view";
+import { requireWebRole } from "@/lib/server/session";
 
-export default function Page() { return <EvaluationsView title="Mes résultats" />; }
+export default async function Page() {
+  await requireWebRole("learner");
+  return <ResultsView />;
+}

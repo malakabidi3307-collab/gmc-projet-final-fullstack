@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -21,6 +22,7 @@ const STATUS: Record<AccountStatus, { label: string; tone: Tone }> = {
 const FILTER: Record<string, string> = { all: "Tous les statuts", active: "Actif", pending: "En attente", disabled: "Désactivé" };
 
 export function StudentTable({ students, onDisable }: { students: Student[]; onDisable: (id: string) => void }) {
+  const router = useRouter();
   const [q, setQ] = useState(""); const [status, setStatus] = useState("all"); const [page, setPage] = useState(0);
   const [target, setTarget] = useState<Student | null>(null);
   const filtered = useMemo(
@@ -57,8 +59,7 @@ export function StudentTable({ students, onDisable }: { students: Student[]; onD
                   <DropdownMenu>
                     <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`Actions pour ${s.name}`} />}><MoreHorizontal /></DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem>Consulter</DropdownMenuItem>
-                      <DropdownMenuItem>Modifier</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => router.push(`/apprenants/${s.id}`)}>Consulter</DropdownMenuItem>
                       {s.status !== "disabled" && <DropdownMenuItem variant="destructive" onClick={() => setTarget(s)}>Désactiver</DropdownMenuItem>}
                     </DropdownMenuContent>
                   </DropdownMenu>

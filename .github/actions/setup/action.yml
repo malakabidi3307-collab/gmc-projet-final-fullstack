@@ -1,0 +1,28 @@
+name: Preparer l'environnement
+description: Node.js (version de .nvmrc), pnpm (version de packageManager), dependances en lockfile ffige, client Prisma optionnel.
+
+inputs:
+  prisma:
+    description: "Generer le client Prisma du backend (true/false)"
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # La version de pnpm est lue dans le champ "packageManager" du package.json racine (aucune version en dur ici).
+    - uses: pnpm/action-setup@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Installer les dependances (lockfile fige)
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Generer le client Prisma
+      if: ${{ inputs.prisma == 'true' }}
+      shell: bash
+      run: pnpm --filter @ifag/corebackend exec prisma generate

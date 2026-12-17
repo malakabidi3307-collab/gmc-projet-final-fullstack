@@ -1,3 +1,7 @@
 import { SessionsView } from "@/components/ifag/sessions-view";
+import { requireWebRole } from "@/lib/server/session";
 
-export default function SessionsPage() { return <SessionsView />; }
+export default async function Page() {
+  await requireWebRole("trainer");
+  return <SessionsView />;
+}

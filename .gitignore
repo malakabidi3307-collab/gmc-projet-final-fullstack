@@ -37,3 +37,10 @@ yarn-error.log*
 # Miscellaneous
 .DS_Store
 *.pem
+
+*.bak
+
+# build Next.js dedie aux tests E2E
+**/.next-e2e/
+**/playwright-report/
+**/test-results/

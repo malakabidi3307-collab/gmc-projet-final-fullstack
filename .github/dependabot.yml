@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Mises a jour des actions GitHub (versions des workflows). Les dependances npm sont gerees via pnpm et l'audit de la CI.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

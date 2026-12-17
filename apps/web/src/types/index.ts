@@ -1,5 +1,13 @@
-export type Role = "admin" | "trainer" | "learner";
+// L'application Web ne connait que deux roles : formateur et apprenant (l'administration a sa propre application).
+export type Role = "trainer" | "learner";
 export type CourseStatus = "published" | "draft" | "archived";
+
+export interface CurrentUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
 
 export interface Course {
   id: string;
@@ -25,45 +33,55 @@ export interface UpcomingSession {
   trainer: string | null;
   startsAt: string;
   location: string;
-  enrolled: number;
   capacity: number;
+  /** Absent pour l'apprenant : le nombre d'inscrits n'est pas expose. */
+  enrolled?: number;
 }
 
-export interface CurrentUser {
-  name: string;
-  email: string;
-  role: Role;
+export interface DashboardAlert {
+  id: string;
+  tone: "warning" | "danger" | "info";
+  text: string;
+  detail?: string;
 }
 
-export type AccountStatus = "active" | "pending" | "disabled";
-export interface Student {
-  id: string; name: string; email: string; courses: number; status: AccountStatus; joinedAt: string;
+export interface DashboardData {
+  stats: Stat[];
+  sessions: UpcomingSession[];
+  alerts: DashboardAlert[];
 }
-export interface Trainer {
-  id: string; name: string; specialty: string; courses: number; sessions: number; email: string;
-}
+
 export type SessionStatus = "open" | "full" | "no-trainer" | "ended";
 export interface SessionRow {
   id: string; course: string; trainer: string | null; start: string; end: string;
-  time: string; location: string; enrolled: number; capacity: number; status: SessionStatus;
+  time: string; location: string; capacity: number; status: SessionStatus;
+  courseId?: string; trainerId?: string | null; startsAtIso?: string; endsAtIso?: string;
 }
 
-export interface ScheduleEvent {
-  id: string; week: number; day: 0 | 1 | 2 | 3 | 4; startHour: number; endHour: number;
-  course: string; trainer: string; location: string;
-}
 export type AttendanceStatus = "present" | "absent" | "late";
-export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus }
+export interface AttendanceRow { studentId: string; name: string; status: AttendanceStatus; recorded?: boolean }
+
 export type EvaluationStatus = "validated" | "pending" | "failed";
-export interface Evaluation { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
-export type EnrollmentStatus = "confirmed" | "pending" | "cancelled";
-export interface Enrollment { id: string; student: string; course: string; date: string; status: EnrollmentStatus }
+export interface EvaluationSummary { id: string; title: string; course: string; courseId: string; max: number; scored: number; average: number | null; validated: number }
+export interface GradeRow { studentId: string; name: string; score: number | null; status: EvaluationStatus }
+
+export type EnrollmentStatus = "confirmed" | "pending";
+/** Une formation suivie par l'apprenant (GET /api/me/progress). */
+export interface LearnerCourse {
+  id: string;
+  enrollmentId: string;
+  name: string;
+  trainer: string | null;
+  status: CourseStatus;
+  enrollmentStatus: EnrollmentStatus;
+  sessions: number;
+  sessionsDone: number;
+  progress: number;
+  attendanceRate: number | null;
+  average: number | null;
+  nextSession: string | null;
+}
+/** Un resultat de l'apprenant (GET /api/me/results) : `score` est null tant que la note n'est pas finale. */
+export interface LearnerResult { id: string; title: string; course: string; score: number | null; max: number; status: EvaluationStatus }
 
 export interface AppNotification { id: string; title: string; body: string; date: string; read: boolean }
-export interface AppUser { id: string; name: string; email: string; role: Role }
-export interface LearnerCourse { id: string; name: string; trainer: string; progress: number; nextSession: string | null }
-export interface AttendanceRate { id: string; course: string; enrolled: number; rate: number }
-export interface DashboardAlert { id: string; tone: "warning" | "danger" | "info"; text: string }
-export interface DashboardData {
-  stats: Stat[]; sessions: UpcomingSession[]; alerts: DashboardAlert[]; months: string[]; enrollments: number[];
-}

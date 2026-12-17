@@ -24,7 +24,7 @@ export function LoginForm({ onSubmit }: { onSubmit: (v: { email: string; passwor
     if (Object.keys(next).length) return;
     setLoading(true);
     try { await onSubmit({ email, password, remember }); }
-    catch { setErrors({ form: "Connexion impossible. Vérifiez vos identifiants puis réessayez." }); }
+    catch (e) { setErrors({ form: e instanceof Error && e.message ? e.message : "Connexion impossible. Vérifiez vos identifiants puis réessayez." }); }
     finally { setLoading(false); }
   }
 
