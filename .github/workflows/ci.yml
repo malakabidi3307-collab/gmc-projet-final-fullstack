@@ -153,7 +153,7 @@ jobs:
           node .github/scripts/audit-policy.mjs audit-all.json --scope all
       - name: Conserver les rapports d'audit
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: audit-dependances
           path: audit-*.json
@@ -208,7 +208,7 @@ jobs:
         run: pnpm e2e
       - name: Rapport HTML Playwright
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: apps/e2e/playwright-report
@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: ignore
       - name: Traces et captures des echecs
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: apps/e2e/test-results
