@@ -15,7 +15,6 @@ export default function LoginPage() {
           <h2 className="mb-4 font-[family-name:var(--font-display)] text-4xl leading-tight text-white">Piloter la formation, simplement.</h2>
           <p>Formations, sessions, présences et résultats réunis dans un espace unique pour l’administration, les formateurs et les apprenants.</p>
         </div>
-        <small>Emplacement du logo institutionnel : symbole temporaire.</small>
       </section>
       <section className="grid place-items-center p-6">
         <div className="w-full max-w-sm">
