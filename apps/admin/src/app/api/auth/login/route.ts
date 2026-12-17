@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { backendUnavailable, callBackend, toResponse } from "@/lib/server/backend";
+import { backendUnavailable, callBackend, clientIpOf, toResponse } from "@/lib/server/backend";
 import { forbiddenOrigin, isTrustedOrigin } from "@/lib/server/origin";
 
 export async function POST(request: NextRequest) {
@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       json: { email: payload.email, password: payload.password, client: "admin" },
       userAgent: request.headers.get("user-agent") ?? undefined,
+      clientIp: clientIpOf(request),
     });
     return toResponse(result);
   } catch {

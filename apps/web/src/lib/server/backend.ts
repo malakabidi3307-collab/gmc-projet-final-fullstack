@@ -32,6 +32,15 @@ export function rawCookie(header: string | null, name: string): string | undefin
   return undefined;
 }
 
+/**
+ * Adresse du client telle que vue par le premier proxy de confiance : derniere entree de X-Forwarded-For
+ * (les entrees precedentes sont fournies par le client et ne sont pas fiables).
+ */
+export function clientIpOf(request: { headers: Headers }): string | undefined {
+  const last = request.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  return last && /^[0-9a-fA-F:.]{3,45}$/.test(last) ? last : undefined;
+}
+
 export async function callBackend(
   path: string,
   init: {
@@ -40,11 +49,14 @@ export async function callBackend(
     json?: unknown;
     rawBody?: string;
     userAgent?: string;
+    /** Adresse du client final, relayee a Express pour la limitation des tentatives de connexion. */
+    clientIp?: string;
   },
 ): Promise<BackendResult> {
   const headers: Record<string, string> = { Accept: "application/json", Origin: APP_ORIGIN };
   if (init.cookie) headers.Cookie = init.cookie;
   if (init.userAgent) headers["User-Agent"] = init.userAgent;
+  if (init.clientIp) headers["X-Forwarded-For"] = init.clientIp;
   if (init.json !== undefined || init.rawBody) headers["Content-Type"] = "application/json";
 
   const res = await fetch(`${API_URL}${path}`, {

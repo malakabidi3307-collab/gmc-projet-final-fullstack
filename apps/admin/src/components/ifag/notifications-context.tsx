@@ -31,17 +31,26 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [setUnread]);
 
   useEffect(() => {
-    void refreshUnread();
+    // Chargement initial : l'etat est mis a jour dans le rappel de la promesse (jamais de facon synchrone dans l'effet).
+    let active = true;
+    fetchUnreadCount()
+      .then((count) => {
+        if (active) setUnread(count);
+      })
+      .catch(() => {
+        // Le badge reste a null : une erreur reseau ne doit pas casser l'en-tete.
+      });
     const onVisible = () => {
       if (document.visibilityState === "visible") void refreshUnread();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     return () => {
+      active = false;
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, [refreshUnread]);
+  }, [refreshUnread, setUnread]);
 
   const value = useMemo(
     () => ({ unread, setUnread, adjustUnread, refreshUnread }),

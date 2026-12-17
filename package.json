@@ -1,11 +1,14 @@
 {
-"name": "ifag",
-"version": "1.0.0",
-"private": true,
-"packageManager": "pnpm@12.6.0",
-"scripts": {
-"dev:web": "pnpm --filter @ifag/web dev",
-"build:web": "pnpm --filter @ifag/web build",
-"lint:web": "pnpm --filter @ifag/web lint"
-}
+  "name": "ifag",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @ifag/web dev",
+    "build:web": "pnpm --filter @ifag/web build",
+    "lint:web": "pnpm --filter @ifag/web lint",
+    "e2e": "pnpm --filter @ifag/e2e test",
+    "e2e:browsers": "pnpm --filter @ifag/e2e browsers",
+    "e2e:report": "pnpm --filter @ifag/e2e report"
+  }
 }
