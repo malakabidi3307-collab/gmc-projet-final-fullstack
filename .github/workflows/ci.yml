@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           prisma: "true"
@@ -82,7 +82,7 @@ jobs:
       WEB_ORIGIN: http://localhost:3000
       ADMIN_ORIGIN: http://localhost:3001
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Garde-fou base de donnees
         run: |
           case "$DATABASE_URL" in
@@ -108,7 +108,7 @@ jobs:
       matrix:
         app: [web, admin]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - name: Tests ${{ matrix.app }}
         run: pnpm --filter @ifag/${{ matrix.app }} test
@@ -122,7 +122,7 @@ jobs:
       matrix:
         app: [corebackend, web, admin]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           prisma: ${{ matrix.app == 'corebackend' && 'true' || 'false' }}
@@ -142,7 +142,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - name: "Audit de production (bloquant : critique, et elevee non documentee)"
         run: |
@@ -190,7 +190,7 @@ jobs:
       # prepare-db.mjs refuse toute base dont le nom n'est pas exactement ifag_e2e, tout hote non local et NODE_ENV=production.
       E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ifag_e2e?schema=public
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           prisma: "true"

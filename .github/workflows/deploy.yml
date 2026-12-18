@@ -101,7 +101,7 @@ jobs:
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
       RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && !inputs.run_migrations && 'false' || 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify-ci.outputs.sha }}
           persist-credentials: false
@@ -183,7 +183,7 @@ jobs:
       name: production
       url: ${{ vars.WEB_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify-ci.outputs.sha }}
           persist-credentials: false
@@ -216,7 +216,7 @@ jobs:
       name: production
       url: ${{ vars.ADMIN_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify-ci.outputs.sha }}
           persist-credentials: false
